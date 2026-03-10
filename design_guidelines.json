@@ -1,0 +1,168 @@
+{
+  "project_name": "GymPro_Management_System",
+  "design_philosophy": {
+    "archetype": "The Performance Pro (Elite Athleticism & Precision)",
+    "core_concept": "Tactical Minimalism. A dashboard that feels like a sports car cockpit or elite command center.",
+    "emotional_tone": "Disciplined, High-Velocity, Precise, Strong.",
+    "theme_strategy": "Dark Mode First (Default). High contrast for data legibility in low-light gym environments.",
+    "visual_enhancers": [
+      "Subtle Grain Texture on backgrounds to reduce digital coldness.",
+      "1px High-Contrast Borders on cards (Zinc-800).",
+      "Neon Accents for KPIs (Orange/Blue/Green) against deep matte backgrounds."
+    ]
+  },
+  "typography": {
+    "headings": {
+      "family": "Barlow Condensed, sans-serif",
+      "weights": ["600", "700", "800"],
+      "usage": "All Page Titles, Card Headers, KPI Values. Transform: uppercase for top-level headers.",
+      "import_url": "@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap');"
+    },
+    "body": {
+      "family": "Inter, sans-serif",
+      "weights": ["400", "500"],
+      "usage": "Table data, form labels, paragraphs."
+    },
+    "rules": [
+      "Never use Inter for H1-H3.",
+      "Use tracking-tight (-0.02em) for large headings.",
+      "Use tracking-wide (0.05em) for small uppercase labels (e.g., 'MONTHLY REVENUE')."
+    ]
+  },
+  "colors": {
+    "palette": {
+      "background": "#09090B",
+      "foreground": "#FAFAFA",
+      "card": "#18181B",
+      "card_foreground": "#FAFAFA",
+      "popover": "#18181B",
+      "popover_foreground": "#FAFAFA",
+      "primary": "#F97316",
+      "primary_foreground": "#FAFAFA",
+      "secondary": "#27272A",
+      "secondary_foreground": "#FAFAFA",
+      "muted": "#27272A",
+      "muted_foreground": "#A1A1AA",
+      "accent": "#F97316",
+      "accent_foreground": "#FAFAFA",
+      "destructive": "#EF4444",
+      "destructive_foreground": "#FAFAFA",
+      "border": "#27272A",
+      "input": "#27272A",
+      "ring": "#F97316"
+    },
+    "semantic": {
+      "success": "#22C55E",
+      "warning": "#EAB308",
+      "info": "#3B82F6",
+      "chart_1": "#F97316",
+      "chart_2": "#3B82F6",
+      "chart_3": "#22C55E",
+      "chart_4": "#EAB308",
+      "chart_5": "#EF4444"
+    },
+    "gradients": {
+      "kpi_glow": "linear-gradient(180deg, rgba(249, 115, 22, 0.1) 0%, rgba(249, 115, 22, 0) 100%)",
+      "glass_surface": "rgba(24, 24, 27, 0.6)"
+    }
+  },
+  "layout_system": {
+    "grid_strategy": "Bento Grid Mode B (High Density)",
+    "container_padding": {
+      "mobile": "p-4",
+      "tablet": "p-6",
+      "desktop": "p-8",
+      "card_internal": "p-6"
+    },
+    "spacing_scale": {
+      "gap_tight": "gap-4",
+      "gap_normal": "gap-6",
+      "gap_wide": "gap-8"
+    },
+    "sidebar": {
+      "width": "w-64",
+      "behavior": "Fixed left, collapsible on mobile.",
+      "style": "Border-r border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60"
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-primary text-primary-foreground hover:bg-primary/90 rounded-sm font-medium tracking-wide shadow-[0_0_10px_rgba(249,115,22,0.3)]",
+      "secondary": "bg-secondary text-secondary-foreground hover:bg-secondary/80 rounded-sm",
+      "ghost": "hover:bg-accent hover:text-accent-foreground rounded-sm",
+      "destructive": "bg-destructive text-destructive-foreground hover:bg-destructive/90 rounded-sm"
+    },
+    "cards": {
+      "base": "bg-card text-card-foreground rounded-lg border border-border shadow-sm",
+      "kpi": "relative overflow-hidden bg-card border border-border rounded-lg p-6 hover:border-primary/50 transition-colors duration-300"
+    },
+    "inputs": {
+      "style": "bg-transparent border-input rounded-md focus-visible:ring-primary focus-visible:ring-offset-0"
+    },
+    "charts": {
+      "library": "Recharts",
+      "style": "Minimalist axis lines, custom tooltips with glassmorphism (bg-zinc-900/90 border-zinc-800 text-xs).",
+      "colors": ["#F97316", "#3B82F6", "#22C55E", "#EAB308"]
+    }
+  },
+  "images": {
+    "placeholders": [
+      {
+        "category": "Gym Interior (Login/Hero)",
+        "url": "https://images.unsplash.com/photo-1765728617805-b9f22d64e5b3",
+        "alt": "Dark modern gym cardio section"
+      },
+      {
+        "category": "Trainer/Staff Portrait (Female)",
+        "url": "https://images.unsplash.com/photo-1603503363848-6952525df449",
+        "alt": "Female fitness trainer holding kettlebell"
+      },
+      {
+        "category": "Trainer/Staff Portrait (Male)",
+        "url": "https://images.pexels.com/photos/11241445/pexels-photo-11241445.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "alt": "Male bodybuilder trainer"
+      },
+      {
+        "category": "Member Profile (Generic)",
+        "url": "https://images.unsplash.com/photo-1628935291759-bbaf33a66dc6",
+        "alt": "Gym member on bench press"
+      }
+    ],
+    "usage_rules": "Use these URLs for 'src' attributes. Do not use generic placeholders like via.placeholder.com."
+  },
+  "modules_guidelines": {
+    "dashboard": {
+      "layout": "Grid with KPI cards top, large 'Revenue vs Expenses' chart (col-span-2), 'Recent Members' list (col-span-1).",
+      "kpi_cards": ["Total Members", "Active Members", "Monthly Revenue", "Expiring Soon"]
+    },
+    "members": {
+      "view": "Data Table with Avatar, Name, Plan, Status (Badge), Expiry Date, Actions.",
+      "status_badges": {
+        "active": "bg-green-500/10 text-green-500 border-green-500/20",
+        "expired": "bg-red-500/10 text-red-500 border-red-500/20",
+        "pending": "bg-yellow-500/10 text-yellow-500 border-yellow-500/20"
+      }
+    },
+    "body_progress": {
+      "view": "Split screen: Left side inputs (Weight, BMI, Fat%), Right side Line Charts visualizing progress over time."
+    }
+  },
+  "instructions_to_main_agent": {
+    "1": "Install 'recharts' and 'lucide-react' if not present (already checked, they are).",
+    "2": "Add the Google Font import to 'src/index.css' immediately.",
+    "3": "Update 'tailwind.config.js' with the defined color palette (Zinc based) and font families.",
+    "4": "Create a 'Layout' component that includes the Sidebar and Topbar.",
+    "5": "Use the specified image URLs for any dummy data seeding.",
+    "6": "Ensure all interactive elements have 'data-testid' attributes.",
+    "7": "Do not ask the user for clarification. Use these guidelines as the source of truth."
+  },
+  "universal_guidelines": [
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients.",
+    "Don't make generic centered layouts.",
+    "Create depth through layered design elements with z-index hierarchy.",
+    "Use glass-morphism effects with backdrop filters (12-24px blur) for sidebar and overlays.",
+    "NEVER use AI assistant Emoji characters for icons. Use Lucide React icons.",
+    "Every interaction needs micro-animations (hover states).",
+    "Use 2-3x more spacing than feels comfortable inside containers."
+  ]
+}
