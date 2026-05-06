@@ -40,7 +40,7 @@ export default function MembersPage() {
     try {
       const res = await api.get('/membership-plans');
       setPlans(res.data);
-    } catch {}
+    } catch (err) { console.error('Failed to load plans:', err); }
   };
 
   useEffect(() => { fetchPlans(); }, []);

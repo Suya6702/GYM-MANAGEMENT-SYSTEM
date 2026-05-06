@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Users, Dumbbell, Receipt, ArrowLeftRight,
-  UserCog, Bell, LogOut, Menu, X, ChevronRight, CreditCard
+  UserCog, Bell, LogOut, Menu, X, ChevronRight, CreditCard,
+  Settings, Megaphone, Gift, LogIn
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import '@/App.css';
@@ -11,15 +12,19 @@ import '@/App.css';
 const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/members', label: 'Members', icon: Users },
+  { path: '/check-in', label: 'Check-In/Out', icon: LogIn },
   { path: '/expenses', label: 'Expenses', icon: Receipt },
   { path: '/cash-flow', label: 'Cash Flow', icon: ArrowLeftRight },
   { path: '/staff', label: 'Staff', icon: UserCog },
   { path: '/body-progress', label: 'Body Progress', icon: Dumbbell },
   { path: '/payments', label: 'Payments', icon: CreditCard },
+  { path: '/ad-campaigns', label: 'Ad Campaigns', icon: Megaphone },
+  { path: '/referrals', label: 'Referrals', icon: Gift },
   { path: '/notifications', label: 'Notifications', icon: Bell },
+  { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
-export default function Layout({ children, user, onLogout }) {
+export default function Layout({ children, user, onLogout, gymSettings }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -38,13 +43,16 @@ export default function Layout({ children, user, onLogout }) {
 
   const filteredNav = navItems.filter(item => {
     if (user?.role === 'trainer') {
-      return ['/body-progress', '/notifications'].includes(item.path);
+      return ['/body-progress', '/notifications', '/check-in'].includes(item.path);
     }
     if (user?.role === 'front_desk') {
-      return ['/members', '/notifications', '/payments'].includes(item.path);
+      return ['/members', '/notifications', '/payments', '/check-in', '/referrals'].includes(item.path);
     }
     return true;
   });
+
+  const gymName = gymSettings?.gym_name || 'GymPro';
+  const logoUrl = gymSettings?.logo_url;
 
   return (
     <div className="flex h-screen overflow-hidden bg-background" data-testid="app-layout">
@@ -67,11 +75,15 @@ export default function Layout({ children, user, onLogout }) {
         {/* Logo */}
         <div className="flex items-center justify-between h-16 px-6 border-b border-border">
           <Link to="/dashboard" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-sm bg-primary flex items-center justify-center">
-              <Dumbbell className="w-4.5 h-4.5 text-primary-foreground" />
-            </div>
+            {logoUrl ? (
+              <img src={logoUrl} alt={gymName} className="w-8 h-8 rounded-sm object-cover" />
+            ) : (
+              <div className="w-8 h-8 rounded-sm bg-primary flex items-center justify-center">
+                <Dumbbell className="w-4.5 h-4.5 text-primary-foreground" />
+              </div>
+            )}
             <span className="font-heading text-xl font-bold tracking-tight text-foreground uppercase">
-              GymPro
+              {gymName}
             </span>
           </Link>
           <button

@@ -17,8 +17,8 @@ const CustomTooltip = ({ active, payload, label }) => {
   return (
     <div className="bg-zinc-900/95 border border-zinc-800 rounded-md px-3 py-2 text-xs shadow-xl">
       <p className="text-muted-foreground mb-1">{label}</p>
-      {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color }} className="font-medium">{p.name}: {p.value}</p>
+      {payload.map((p) => (
+        <p key={p.dataKey || p.name} style={{ color: p.color }} className="font-medium">{p.name}: {p.value}</p>
       ))}
     </div>
   );

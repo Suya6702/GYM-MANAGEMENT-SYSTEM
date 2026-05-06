@@ -39,7 +39,7 @@ export default function PaymentsPage() {
       ]);
       setMembers(mRes.data.members);
       setPlans(pRes.data);
-    } catch {}
+    } catch (err) { console.error('Failed to load metadata:', err); }
   };
 
   useEffect(() => { fetchPayments(); fetchMeta(); }, []);

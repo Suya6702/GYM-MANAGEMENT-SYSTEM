@@ -37,7 +37,7 @@ export default function BodyProgressPage() {
       try {
         const res = await api.get('/members', { params: { search, limit: 100 } });
         setMembers(res.data.members);
-      } catch {}
+      } catch (err) { console.error('Failed to load members:', err); }
       setLoading(false);
     };
     const t = setTimeout(fetch, 300);

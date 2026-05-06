@@ -1,13 +1,18 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Query
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Query, UploadFile, File, Request
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 import uuid
+import csv
+import io
+import json
+import requests as http_requests
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone, timedelta
 from auth import hash_password, verify_password, create_token, get_current_user
 
@@ -130,6 +135,45 @@ class PaymentCreate(BaseModel):
     method: str = "Cash"
     plan_id: Optional[str] = None
     notes: Optional[str] = None
+
+class SettingsUpdate(BaseModel):
+    gym_name: Optional[str] = None
+    logo_url: Optional[str] = None
+    banner_image_url: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    currency: Optional[str] = None
+
+class ThemeUpdate(BaseModel):
+    primary_color: Optional[str] = None
+    accent_color: Optional[str] = None
+    sidebar_color: Optional[str] = None
+
+class WhatsAppConfig(BaseModel):
+    phone_number_id: Optional[str] = None
+    access_token: Optional[str] = None
+    business_account_id: Optional[str] = None
+
+class RazorpayConfig(BaseModel):
+    key_id: Optional[str] = None
+    key_secret: Optional[str] = None
+
+class AdCampaignCreate(BaseModel):
+    name: str
+    platform: str
+    start_date: str
+    end_date: Optional[str] = None
+    budget: float
+    spend: float = 0
+    leads_generated: int = 0
+    conversions: int = 0
+    notes: Optional[str] = None
+
+class ReferralCreate(BaseModel):
+    referrer_member_id: str
+    referred_name: str
+    referred_phone: str
 
 # ──────────────────────────────────────────
 # Helpers
@@ -907,16 +951,25 @@ async def list_notifications(
 
 @api.post("/notifications/send")
 async def send_notification(req: NotificationSend, current_user: dict = Depends(get_current_user)):
-    # MOCKED: Log the notification but don't actually send
     recipient_name = "Unknown"
+    recipient_phone = ""
     if req.recipient_type == "member":
         member = await db.members.find_one({"id": req.recipient_id}, {"_id": 0})
         if member:
             recipient_name = member['full_name']
+            recipient_phone = member.get('mobile_number', '')
     elif req.recipient_type == "staff":
         staff = await db.staff.find_one({"id": req.recipient_id}, {"_id": 0})
         if staff:
             recipient_name = staff['full_name']
+            recipient_phone = staff.get('mobile_number', '')
+
+    # Try real WhatsApp if configured
+    wa_result = await send_whatsapp_message(
+        recipient_phone,
+        req.template,
+        {"name": recipient_name, "message": req.message or ""}
+    )
 
     log = {
         "id": gen_id(),
@@ -924,10 +977,12 @@ async def send_notification(req: NotificationSend, current_user: dict = Depends(
         "recipient_name": recipient_name,
         "recipient_type": req.recipient_type,
         "template": req.template,
-        "message": req.message or f"[MOCKED] WhatsApp {req.template} sent to {recipient_name}",
-        "status": "Sent (Mocked)",
+        "message": req.message or f"WhatsApp {req.template} sent to {recipient_name}",
+        "status": "Sent (Live)" if wa_result.get('mode') == 'live' and wa_result.get('success') else "Sent (Mocked)" if wa_result.get('mode') == 'mocked' else "Failed",
+        "whatsapp_message_id": wa_result.get('message_id'),
+        "delivery_mode": wa_result.get('mode', 'mocked'),
         "sent_at": now_iso(),
-        "delivery_status": "Delivered (Mocked)"
+        "delivery_status": "Delivered" if wa_result.get('success') else "Failed"
     }
     await db.notification_logs.insert_one(log)
     del log['_id']
@@ -1038,7 +1093,8 @@ async def seed_data():
     if user_count > 0:
         return {"message": "Data already seeded", "seeded": False}
 
-    import random
+    import random  # Only used for generating demo/seed data, not for security operations
+    import secrets
 
     # Users
     users = [
@@ -1296,8 +1352,546 @@ async def seed_data():
     }}
 
 # ──────────────────────────────────────────
-# HEALTH & ROOT
+# SETTINGS ROUTES (Plug & Play Config)
 # ──────────────────────────────────────────
+
+DEFAULT_SETTINGS = {
+    "id": "gym_settings",
+    "gym_name": "GymPro Fitness",
+    "logo_url": "",
+    "banner_image_url": "",
+    "address": "",
+    "phone": "",
+    "email": "",
+    "currency": "INR",
+    "theme": {"primary_color": "#F97316", "accent_color": "#3B82F6", "sidebar_color": "#18181B"},
+    "whatsapp": {"phone_number_id": "", "access_token": "", "business_account_id": "", "configured": False},
+    "razorpay": {"key_id": "", "key_secret": "", "configured": False},
+}
+
+async def get_settings():
+    settings = await db.settings.find_one({"id": "gym_settings"}, {"_id": 0})
+    if not settings:
+        await db.settings.insert_one({**DEFAULT_SETTINGS})
+        settings = {k: v for k, v in DEFAULT_SETTINGS.items()}
+    return settings
+
+@api.get("/settings")
+async def api_get_settings(current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    settings = await get_settings()
+    # Mask sensitive keys for non-owner
+    if current_user['role'] != 'owner':
+        if settings.get('razorpay', {}).get('key_secret'):
+            settings['razorpay']['key_secret'] = '***hidden***'
+        if settings.get('whatsapp', {}).get('access_token'):
+            settings['whatsapp']['access_token'] = '***hidden***'
+    return settings
+
+@api.get("/settings/public")
+async def get_public_settings():
+    """Public endpoint for theme/branding (no auth needed)"""
+    settings = await get_settings()
+    return {
+        "gym_name": settings.get("gym_name", "GymPro"),
+        "logo_url": settings.get("logo_url", ""),
+        "banner_image_url": settings.get("banner_image_url", ""),
+        "theme": settings.get("theme", {}),
+        "currency": settings.get("currency", "INR")
+    }
+
+@api.put("/settings/profile")
+async def update_profile(req: SettingsUpdate, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update settings")
+    update = {k: v for k, v in req.model_dump().items() if v is not None}
+    if update:
+        await db.settings.update_one({"id": "gym_settings"}, {"$set": update}, upsert=True)
+    settings = await get_settings()
+    return settings
+
+@api.put("/settings/theme")
+async def update_theme(req: ThemeUpdate, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update theme")
+    update = {}
+    for k, v in req.model_dump().items():
+        if v is not None:
+            update[f"theme.{k}"] = v
+    if update:
+        await db.settings.update_one({"id": "gym_settings"}, {"$set": update}, upsert=True)
+    return await get_settings()
+
+@api.put("/settings/whatsapp")
+async def update_whatsapp_config(req: WhatsAppConfig, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update")
+    update = {}
+    for k, v in req.model_dump().items():
+        if v is not None:
+            update[f"whatsapp.{k}"] = v
+    configured = bool(req.phone_number_id and req.access_token)
+    update["whatsapp.configured"] = configured
+    await db.settings.update_one({"id": "gym_settings"}, {"$set": update}, upsert=True)
+    return await get_settings()
+
+@api.put("/settings/razorpay")
+async def update_razorpay_config(req: RazorpayConfig, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update")
+    update = {}
+    for k, v in req.model_dump().items():
+        if v is not None:
+            update[f"razorpay.{k}"] = v
+    configured = bool(req.key_id and req.key_secret)
+    update["razorpay.configured"] = configured
+    await db.settings.update_one({"id": "gym_settings"}, {"$set": update}, upsert=True)
+    return await get_settings()
+
+# ──────────────────────────────────────────
+# RAZORPAY PAYMENT LINK ROUTES
+# ──────────────────────────────────────────
+
+@api.post("/razorpay/create-link")
+async def create_razorpay_link(member_id: str = Query(...), plan_id: str = Query(...), current_user: dict = Depends(get_current_user)):
+    settings = await get_settings()
+    rz = settings.get('razorpay', {})
+    if not rz.get('configured') or not rz.get('key_id') or not rz.get('key_secret'):
+        raise HTTPException(status_code=400, detail="Razorpay not configured. Go to Settings > Razorpay to add API keys.")
+
+    member = await db.members.find_one({"id": member_id, "is_deleted": {"$ne": True}}, {"_id": 0})
+    plan = await db.membership_plans.find_one({"id": plan_id}, {"_id": 0})
+    if not member or not plan:
+        raise HTTPException(status_code=404, detail="Member or plan not found")
+
+    import razorpay
+    rz_client = razorpay.Client(auth=(rz['key_id'], rz['key_secret']))
+
+    try:
+        link_data = rz_client.payment_link.create({
+            "amount": int(plan['price'] * 100),
+            "currency": settings.get('currency', 'INR'),
+            "description": f"Membership: {plan['name']} for {member['full_name']}",
+            "customer": {
+                "name": member['full_name'],
+                "contact": member.get('mobile_number', ''),
+                "email": member.get('email', '')
+            },
+            "notify": {"sms": True, "email": True},
+            "callback_url": "",
+            "callback_method": "get",
+            "notes": {
+                "member_id": member_id,
+                "plan_id": plan_id,
+                "gym_settings_id": "gym_settings"
+            },
+            "expire_by": int((datetime.now(timezone.utc) + timedelta(hours=48)).timestamp())
+        })
+
+        record = {
+            "id": gen_id(),
+            "razorpay_link_id": link_data.get("id"),
+            "short_url": link_data.get("short_url"),
+            "member_id": member_id,
+            "member_name": member['full_name'],
+            "plan_id": plan_id,
+            "plan_name": plan['name'],
+            "amount": plan['price'],
+            "status": "created",
+            "created_at": now_iso()
+        }
+        await db.payment_links.insert_one(record)
+        del record['_id']
+        return record
+    except Exception as e:
+        logger.error(f"Razorpay error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Razorpay error: {str(e)}")
+
+@api.post("/razorpay/webhook")
+async def razorpay_webhook(request: Request):
+    """Public webhook - no auth. Auto-renews membership on payment."""
+    try:
+        payload = await request.json()
+        event = payload.get("event", "")
+
+        if event == "payment_link.paid":
+            pl = payload.get("payload", {}).get("payment_link", {}).get("entity", {})
+            notes = pl.get("notes", {})
+            member_id = notes.get("member_id")
+            plan_id = notes.get("plan_id")
+
+            if member_id and plan_id:
+                plan = await db.membership_plans.find_one({"id": plan_id}, {"_id": 0})
+                if plan:
+                    start = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+                    end = (datetime.now(timezone.utc) + timedelta(days=plan['duration_days'])).strftime('%Y-%m-%d')
+                    await db.members.update_one({"id": member_id}, {"$set": {
+                        "membership_plan_id": plan_id,
+                        "plan_name": plan['name'],
+                        "membership_start_date": start,
+                        "membership_end_date": end,
+                        "membership_status": "Active"
+                    }})
+
+                    member = await db.members.find_one({"id": member_id}, {"_id": 0})
+                    payment = {
+                        "id": gen_id(),
+                        "member_id": member_id,
+                        "member_name": member['full_name'] if member else "Unknown",
+                        "amount": pl.get("amount", 0) / 100,
+                        "method": "Razorpay Online",
+                        "plan_id": plan_id,
+                        "status": "completed",
+                        "razorpay_link_id": pl.get("id"),
+                        "date": start,
+                        "recorded_by": "razorpay_webhook",
+                        "created_at": now_iso()
+                    }
+                    await db.payments.insert_one(payment)
+
+                    cf = {
+                        "id": gen_id(),
+                        "type": "Member Payment (Razorpay)",
+                        "direction": "IN",
+                        "amount": payment['amount'],
+                        "account": "Bank Account",
+                        "description": f"Razorpay: {member['full_name'] if member else 'Unknown'}",
+                        "reference_id": payment['id'],
+                        "date": start,
+                        "created_at": now_iso()
+                    }
+                    await db.cash_flow.insert_one(cf)
+
+                    # Update payment link status
+                    await db.payment_links.update_one(
+                        {"razorpay_link_id": pl.get("id")},
+                        {"$set": {"status": "paid"}}
+                    )
+
+                    logger.info(f"Razorpay webhook: Auto-renewed {member_id} for plan {plan_id}")
+
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Razorpay webhook error: {str(e)}")
+        return {"status": "error"}
+
+# ──────────────────────────────────────────
+# WHATSAPP REAL SEND (Meta Cloud API)
+# ──────────────────────────────────────────
+
+async def send_whatsapp_message(phone: str, template_name: str, variables: dict):
+    """Send real WhatsApp message if credentials configured, else mock"""
+    settings = await get_settings()
+    wa = settings.get('whatsapp', {})
+
+    if wa.get('configured') and wa.get('access_token') and wa.get('phone_number_id'):
+        try:
+            body_params = [{"type": "text", "text": str(v)} for v in variables.values()]
+            payload = {
+                "messaging_product": "whatsapp",
+                "to": phone.lstrip('+'),
+                "type": "template",
+                "template": {
+                    "name": template_name,
+                    "language": {"code": "en"},
+                    "components": [{"type": "body", "parameters": body_params}] if body_params else []
+                }
+            }
+            headers = {
+                "Authorization": f"Bearer {wa['access_token']}",
+                "Content-Type": "application/json"
+            }
+            url = f"https://graph.facebook.com/v21.0/{wa['phone_number_id']}/messages"
+            resp = http_requests.post(url, json=payload, headers=headers, timeout=10)
+            if resp.status_code == 200:
+                data = resp.json()
+                return {"success": True, "message_id": data.get("messages", [{}])[0].get("id"), "mode": "live"}
+            else:
+                return {"success": False, "error": resp.text, "mode": "live"}
+        except Exception as e:
+            return {"success": False, "error": str(e), "mode": "live"}
+    else:
+        return {"success": True, "message_id": f"mock_{gen_id()[:8]}", "mode": "mocked"}
+
+# ──────────────────────────────────────────
+# CSV MEMBER IMPORT
+# ──────────────────────────────────────────
+
+@api.post("/members/import-csv")
+async def import_members_csv(file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    content = await file.read()
+    text = content.decode('utf-8')
+    reader = csv.DictReader(io.StringIO(text))
+
+    imported = 0
+    errors = []
+    plans_cache = {}
+    all_plans = await db.membership_plans.find({}, {"_id": 0}).to_list(100)
+    for p in all_plans:
+        plans_cache[p['name'].lower()] = p
+
+    for i, row in enumerate(reader):
+        try:
+            name = row.get('full_name', '').strip()
+            phone = row.get('mobile_number', '').strip()
+            if not name or not phone:
+                errors.append(f"Row {i+2}: Missing name or phone")
+                continue
+
+            plan_name = row.get('plan', '').strip().lower()
+            plan = plans_cache.get(plan_name)
+            start = row.get('start_date', datetime.now(timezone.utc).strftime('%Y-%m-%d')).strip()
+            end_date = None
+            if plan:
+                sd = datetime.strptime(start, '%Y-%m-%d')
+                end_date = (sd + timedelta(days=plan['duration_days'])).strftime('%Y-%m-%d')
+
+            member = {
+                "id": gen_id(),
+                "full_name": name,
+                "mobile_number": phone,
+                "email": row.get('email', '').strip() or None,
+                "gender": row.get('gender', 'Male').strip(),
+                "date_of_birth": row.get('date_of_birth', '').strip() or None,
+                "membership_plan_id": plan['id'] if plan else None,
+                "plan_name": plan['name'] if plan else None,
+                "membership_start_date": start,
+                "membership_end_date": end_date,
+                "membership_status": "Active" if end_date else "Pending",
+                "assigned_trainer_id": None,
+                "emergency_contact": row.get('emergency_contact', '').strip() or None,
+                "join_date": datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+                "is_deleted": False,
+                "created_at": now_iso()
+            }
+            await db.members.insert_one(member)
+            imported += 1
+        except Exception as e:
+            errors.append(f"Row {i+2}: {str(e)}")
+
+    return {"imported": imported, "errors": errors, "total_rows": imported + len(errors)}
+
+@api.get("/members/csv-template")
+async def get_csv_template():
+    return {"columns": ["full_name", "mobile_number", "email", "gender", "plan", "start_date", "date_of_birth", "emergency_contact"],
+            "example_row": ["John Doe", "9876543210", "john@email.com", "Male", "Monthly", "2025-01-15", "1990-05-20", "9876543211"]}
+
+# ──────────────────────────────────────────
+# AD CAMPAIGN CPA TRACKING
+# ──────────────────────────────────────────
+
+@api.get("/ad-campaigns")
+async def list_ad_campaigns(current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    campaigns = await db.ad_campaigns.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    for c in campaigns:
+        c['cpa'] = round(c['spend'] / c['conversions'], 2) if c.get('conversions', 0) > 0 else 0
+        c['cpl'] = round(c['spend'] / c['leads_generated'], 2) if c.get('leads_generated', 0) > 0 else 0
+        c['conversion_rate'] = round((c.get('conversions', 0) / c.get('leads_generated', 1)) * 100, 1) if c.get('leads_generated', 0) > 0 else 0
+    return campaigns
+
+@api.post("/ad-campaigns")
+async def create_ad_campaign(req: AdCampaignCreate, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    campaign = {
+        "id": gen_id(),
+        **req.model_dump(),
+        "status": "Active",
+        "created_by": current_user['user_id'],
+        "created_at": now_iso()
+    }
+    await db.ad_campaigns.insert_one(campaign)
+    del campaign['_id']
+    return campaign
+
+@api.put("/ad-campaigns/{campaign_id}")
+async def update_ad_campaign(campaign_id: str, req: AdCampaignCreate, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    update = req.model_dump(exclude_none=True)
+    result = await db.ad_campaigns.update_one({"id": campaign_id}, {"$set": update})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    camp = await db.ad_campaigns.find_one({"id": campaign_id}, {"_id": 0})
+    return camp
+
+@api.delete("/ad-campaigns/{campaign_id}")
+async def delete_ad_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    result = await db.ad_campaigns.delete_one({"id": campaign_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    return {"message": "Campaign deleted"}
+
+# ──────────────────────────────────────────
+# MEMBER CHECK-IN / CHECK-OUT
+# ──────────────────────────────────────────
+
+@api.post("/members/{member_id}/check-in")
+async def member_check_in(member_id: str, current_user: dict = Depends(get_current_user)):
+    member = await db.members.find_one({"id": member_id, "is_deleted": {"$ne": True}}, {"_id": 0})
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    existing = await db.member_attendance.find_one({"member_id": member_id, "date": today, "check_out": None})
+    if existing:
+        raise HTTPException(status_code=400, detail="Already checked in today")
+    entry = {
+        "id": gen_id(),
+        "member_id": member_id,
+        "member_name": member['full_name'],
+        "date": today,
+        "check_in": datetime.now(timezone.utc).isoformat(),
+        "check_out": None,
+        "marked_by": current_user['user_id'],
+        "created_at": now_iso()
+    }
+    await db.member_attendance.insert_one(entry)
+    del entry['_id']
+    return entry
+
+@api.post("/members/{member_id}/check-out")
+async def member_check_out(member_id: str, current_user: dict = Depends(get_current_user)):
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    entry = await db.member_attendance.find_one({"member_id": member_id, "date": today, "check_out": None})
+    if not entry:
+        raise HTTPException(status_code=400, detail="No active check-in found")
+    await db.member_attendance.update_one(
+        {"member_id": member_id, "date": today, "check_out": None},
+        {"$set": {"check_out": datetime.now(timezone.utc).isoformat()}}
+    )
+    updated = await db.member_attendance.find_one({"member_id": member_id, "date": today}, {"_id": 0})
+    return updated
+
+@api.get("/member-attendance")
+async def list_member_attendance(
+    date: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    query_date = date or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    entries = await db.member_attendance.find({"date": query_date}, {"_id": 0}).sort("check_in", -1).to_list(500)
+    return {"date": query_date, "entries": entries, "total": len(entries)}
+
+# ──────────────────────────────────────────
+# REVENUE FORECASTING
+# ──────────────────────────────────────────
+
+@api.get("/dashboard/forecast")
+async def revenue_forecast(current_user: dict = Depends(get_current_user)):
+    today = datetime.now(timezone.utc)
+    forecast = []
+    for i in range(1, 13):
+        d = today + timedelta(days=30 * i)
+        month_start = d.replace(day=1).strftime('%Y-%m-%d')
+        month_end_d = d.replace(day=28) + timedelta(days=4)
+        month_end = month_end_d.replace(day=1).strftime('%Y-%m-%d')
+
+        # Count members expiring in this month (potential renewals)
+        expiring = await db.members.count_documents({
+            "membership_end_date": {"$gte": month_start, "$lt": month_end},
+            "membership_status": "Active",
+            "is_deleted": {"$ne": True}
+        })
+
+        # Average revenue per member (from plan prices)
+        pipeline = [
+            {"$match": {"is_deleted": {"$ne": True}, "membership_plan_id": {"$ne": None}}},
+            {"$lookup": {"from": "membership_plans", "localField": "membership_plan_id", "foreignField": "id", "as": "plan_doc"}},
+            {"$unwind": {"path": "$plan_doc", "preserveNullAndEmptyArrays": True}},
+            {"$group": {"_id": None, "avg_price": {"$avg": "$plan_doc.price"}}}
+        ]
+        avg_result = await db.members.aggregate(pipeline).to_list(1)
+        avg_price = avg_result[0]['avg_price'] if avg_result and avg_result[0].get('avg_price') else 2000
+
+        # Assume 70% renewal rate
+        expected_revenue = round(expiring * avg_price * 0.7, 0)
+
+        forecast.append({
+            "month": d.strftime('%b %Y'),
+            "expiring_members": expiring,
+            "expected_renewals": round(expiring * 0.7),
+            "expected_revenue": expected_revenue,
+            "avg_plan_price": round(avg_price)
+        })
+    return forecast
+
+# ──────────────────────────────────────────
+# MEMBER REFERRAL TRACKING
+# ──────────────────────────────────────────
+
+@api.post("/referrals")
+async def create_referral(req: ReferralCreate, current_user: dict = Depends(get_current_user)):
+    referrer = await db.members.find_one({"id": req.referrer_member_id, "is_deleted": {"$ne": True}}, {"_id": 0})
+    if not referrer:
+        raise HTTPException(status_code=404, detail="Referrer not found")
+
+    referral = {
+        "id": gen_id(),
+        "referrer_member_id": req.referrer_member_id,
+        "referrer_name": referrer['full_name'],
+        "referred_name": req.referred_name,
+        "referred_phone": req.referred_phone,
+        "status": "Pending",
+        "converted": False,
+        "converted_member_id": None,
+        "date": datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+        "created_by": current_user['user_id'],
+        "created_at": now_iso()
+    }
+    await db.referrals.insert_one(referral)
+    del referral['_id']
+    return referral
+
+@api.get("/referrals")
+async def list_referrals(current_user: dict = Depends(get_current_user)):
+    referrals = await db.referrals.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    return referrals
+
+@api.put("/referrals/{referral_id}/convert")
+async def convert_referral(referral_id: str, member_id: str = Query(...), current_user: dict = Depends(get_current_user)):
+    result = await db.referrals.update_one(
+        {"id": referral_id},
+        {"$set": {"status": "Converted", "converted": True, "converted_member_id": member_id}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Referral not found")
+    ref = await db.referrals.find_one({"id": referral_id}, {"_id": 0})
+    return ref
+
+# ──────────────────────────────────────────
+# GYM CAPACITY / UTILIZATION
+# ──────────────────────────────────────────
+
+@api.get("/gym-utilization")
+async def get_gym_utilization(current_user: dict = Depends(get_current_user)):
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    checked_in = await db.member_attendance.count_documents({"date": today, "check_out": None})
+    total_today = await db.member_attendance.count_documents({"date": today})
+    active_members = await db.members.count_documents({"membership_status": "Active", "is_deleted": {"$ne": True}})
+
+    # Hourly distribution for today
+    entries = await db.member_attendance.find({"date": today}, {"_id": 0}).to_list(500)
+    hourly = {}
+    for e in entries:
+        if e.get('check_in'):
+            h = e['check_in'][11:13]
+            hourly[h] = hourly.get(h, 0) + 1
+    hourly_data = [{"hour": f"{h}:00", "count": c} for h, c in sorted(hourly.items())]
+
+    return {
+        "currently_present": checked_in,
+        "total_visits_today": total_today,
+        "active_members": active_members,
+        "utilization_pct": round((total_today / max(active_members, 1)) * 100, 1),
+        "hourly_distribution": hourly_data
+    }
 
 @api.get("/")
 async def root():

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -103,6 +103,7 @@ export default function StaffDetailPage() {
   const presentCount = attendance.filter(a => a.status === 'Present').length;
   const absentCount = attendance.filter(a => a.status === 'Absent').length;
   const halfDayCount = attendance.filter(a => a.status === 'Half-day').length;
+  const outstandingAdvances = advances.filter(a => !a.deducted).reduce((s, a) => s + a.amount, 0);
 
   return (
     <div className="space-y-6 animate-fade-in" data-testid="staff-detail-page">
@@ -135,7 +136,7 @@ export default function StaffDetailPage() {
             <div className="space-y-3 text-sm">
               <div className="flex justify-between"><span className="text-muted-foreground">Base Salary</span><span className="font-medium">Rs.{staff.base_salary?.toLocaleString()}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Salary Day</span><span>{staff.salary_day}th of month</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">Outstanding Advances</span><span className="text-yellow-400">Rs.{advances.filter(a => !a.deducted).reduce((s, a) => s + a.amount, 0).toLocaleString()}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Outstanding Advances</span><span className="text-yellow-400">Rs.{outstandingAdvances.toLocaleString()}</span></div>
             </div>
           </CardContent>
         </Card>

@@ -104,7 +104,7 @@ export default function ExpensesPage() {
                 <ResponsiveContainer width="50%" height={200}>
                   <PieChart>
                     <Pie data={chartData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={45} outerRadius={75} paddingAngle={3}>
-                      {chartData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                      {chartData.map((entry, i) => <Cell key={entry.name} fill={COLORS[i % COLORS.length]} />)}
                     </Pie>
                     <Tooltip content={<CustomTooltip />} />
                   </PieChart>
@@ -130,12 +130,13 @@ export default function ExpensesPage() {
             <CardTitle className="font-heading text-base font-semibold tracking-wide uppercase">Quick Stats</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {CATEGORIES.map((cat, i) => {
+            {CATEGORIES.map((cat) => {
               const amt = catData[cat] || 0;
+              const catIndex = CATEGORIES.indexOf(cat);
               return (
                 <div key={cat} className="flex items-center justify-between text-sm">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full" style={{ background: COLORS[i] }} />
+                    <span className="w-2 h-2 rounded-full" style={{ background: COLORS[catIndex] }} />
                     <span className="text-muted-foreground text-xs">{cat}</span>
                   </div>
                   <span className="font-medium text-xs">Rs.{amt.toLocaleString()}</span>

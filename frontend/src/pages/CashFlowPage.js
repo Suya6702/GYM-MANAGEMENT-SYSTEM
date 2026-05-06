@@ -21,8 +21,8 @@ const CustomTooltip = ({ active, payload, label }) => {
   return (
     <div className="bg-zinc-900/95 border border-zinc-800 rounded-md px-3 py-2 text-xs shadow-xl">
       <p className="text-muted-foreground mb-1">{label}</p>
-      {payload.map((p, i) => (
-        <p key={i} style={{ color: p.fill || p.color }} className="font-medium">{p.name}: Rs.{p.value?.toLocaleString()}</p>
+      {payload.map((p) => (
+        <p key={p.dataKey || p.name} style={{ color: p.fill || p.color }} className="font-medium">{p.name}: Rs.{p.value?.toLocaleString()}</p>
       ))}
     </div>
   );
@@ -100,8 +100,7 @@ export default function CashFlowPage() {
           const bal = balances[acc] || { balance: 0, total_in: 0, total_out: 0 };
           const Icon = accountIcons[acc] || Wallet;
           return (
-            <Card key={acc} className="kpi-card border-border hover:border-primary/40 transition-colors">
-              <CardContent className="p-5">
+            <Card key={acc} className="kpi-card border-border hover:border-primary/40 transition-colors">              <CardContent className="p-5">
                 <div className="flex items-start justify-between mb-3">
                   <span className="text-xs font-medium tracking-wide uppercase text-muted-foreground">{acc}</span>
                   <Icon className="w-4 h-4 text-primary" />

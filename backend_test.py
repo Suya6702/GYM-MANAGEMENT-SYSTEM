@@ -376,6 +376,158 @@ class GymProAPITester:
             else:
                 self.log_test("Record Payment", False, f"Status: {status_code}")
 
+    def test_settings(self):
+        """Test settings endpoints (Phase 2)"""
+        print("\n⚙️ Testing Settings (Phase 2)...")
+        
+        # Get settings
+        success, status_code, data = self.make_request('GET', '/settings')
+        if success and data:
+            has_required = all(k in data for k in ['gym_name', 'theme', 'whatsapp', 'razorpay'])
+            self.log_test("Get Settings", has_required, f"Has required fields: {has_required}")
+            print(f"   Gym Name: {data.get('gym_name')}")
+            print(f"   WhatsApp configured: {data.get('whatsapp', {}).get('configured', False)}")
+            print(f"   Razorpay configured: {data.get('razorpay', {}).get('configured', False)}")
+        else:
+            self.log_test("Get Settings", False, f"Status: {status_code}")
+        
+        # Update profile
+        profile_data = {
+            "gym_name": "GymPro Test Gym",
+            "logo_url": "https://example.com/logo.png",
+            "currency": "INR"
+        }
+        success, status_code, data = self.make_request('PUT', '/settings/profile', 200, profile_data)
+        self.log_test("Update Profile Settings", success, f"Status: {status_code}")
+        
+        # Update theme
+        theme_data = {
+            "primary_color": "#F97316",
+            "accent_color": "#3B82F6"
+        }
+        success, status_code, data = self.make_request('PUT', '/settings/theme', 200, theme_data)
+        self.log_test("Update Theme Settings", success, f"Status: {status_code}")
+
+    def test_ad_campaigns(self):
+        """Test ad campaigns endpoints (Phase 2)"""
+        print("\n📢 Testing Ad Campaigns (Phase 2)...")
+        
+        # List campaigns
+        success, status_code, data = self.make_request('GET', '/ad-campaigns')
+        if success and isinstance(data, list):
+            self.log_test("List Ad Campaigns", success, f"Campaigns: {len(data)}")
+        else:
+            self.log_test("List Ad Campaigns", False, f"Status: {status_code}")
+        
+        # Create campaign
+        campaign_data = {
+            "name": f"Test Campaign {datetime.now().strftime('%H%M%S')}",
+            "platform": "Google Ads",
+            "start_date": datetime.now().strftime('%Y-%m-%d'),
+            "budget": 10000.0,
+            "spend": 5000.0,
+            "leads_generated": 50,
+            "conversions": 10
+        }
+        
+        success, status_code, data = self.make_request('POST', '/ad-campaigns', 200, campaign_data)
+        if success and data:
+            campaign_id = data.get('id')
+            self.log_test("Create Ad Campaign", success, f"Campaign ID: {campaign_id}")
+            print(f"   Created: {data.get('name')} - Budget: Rs.{data.get('budget')}")
+            
+            # Update campaign
+            update_data = {**campaign_data, "spend": 6000.0, "conversions": 12}
+            success, status_code, data = self.make_request('PUT', f'/ad-campaigns/{campaign_id}', 200, update_data)
+            self.log_test("Update Ad Campaign", success, f"Status: {status_code}")
+            
+            # Delete campaign
+            success, status_code, data = self.make_request('DELETE', f'/ad-campaigns/{campaign_id}', 200)
+            self.log_test("Delete Ad Campaign", success, f"Status: {status_code}")
+        else:
+            self.log_test("Create Ad Campaign", False, f"Status: {status_code}")
+
+    def test_member_checkin(self):
+        """Test member check-in/out endpoints (Phase 2)"""
+        print("\n🚪 Testing Member Check-In/Out (Phase 2)...")
+        
+        if not self.created_member_id:
+            print("   Skipping - No member ID available")
+            return
+        
+        # Check-in member
+        success, status_code, data = self.make_request('POST', f'/members/{self.created_member_id}/check-in', 200)
+        if success and data:
+            self.log_test("Member Check-In", success, f"Checked in at: {data.get('check_in')}")
+        else:
+            self.log_test("Member Check-In", False, f"Status: {status_code}, Data: {data}")
+        
+        # Get attendance list
+        success, status_code, data = self.make_request('GET', '/member-attendance')
+        if success and data:
+            entries = data.get('entries', [])
+            self.log_test("Get Member Attendance", success, f"Entries: {len(entries)}")
+        else:
+            self.log_test("Get Member Attendance", False, f"Status: {status_code}")
+        
+        # Check-out member
+        success, status_code, data = self.make_request('POST', f'/members/{self.created_member_id}/check-out', 200)
+        if success and data:
+            self.log_test("Member Check-Out", success, f"Checked out at: {data.get('check_out')}")
+        else:
+            self.log_test("Member Check-Out", False, f"Status: {status_code}")
+
+    def test_gym_utilization(self):
+        """Test gym utilization endpoint (Phase 2)"""
+        print("\n📊 Testing Gym Utilization (Phase 2)...")
+        
+        success, status_code, data = self.make_request('GET', '/gym-utilization')
+        if success and data:
+            has_fields = all(k in data for k in ['currently_present', 'total_visits_today', 'active_members', 'utilization_pct'])
+            self.log_test("Get Gym Utilization", has_fields, f"Has required fields: {has_fields}")
+            print(f"   Currently present: {data.get('currently_present')}")
+            print(f"   Total visits today: {data.get('total_visits_today')}")
+            print(f"   Utilization: {data.get('utilization_pct')}%")
+        else:
+            self.log_test("Get Gym Utilization", False, f"Status: {status_code}")
+
+    def test_referrals(self):
+        """Test referral tracking endpoints (Phase 2)"""
+        print("\n🎁 Testing Referrals (Phase 2)...")
+        
+        if not self.created_member_id:
+            print("   Skipping - No member ID available")
+            return
+        
+        # List referrals
+        success, status_code, data = self.make_request('GET', '/referrals')
+        if success and isinstance(data, list):
+            self.log_test("List Referrals", success, f"Referrals: {len(data)}")
+        else:
+            self.log_test("List Referrals", False, f"Status: {status_code}")
+        
+        # Create referral
+        referral_data = {
+            "referrer_member_id": self.created_member_id,
+            "referred_name": f"Referred Person {datetime.now().strftime('%H%M%S')}",
+            "referred_phone": f"7777{datetime.now().strftime('%H%M%S')}"
+        }
+        
+        success, status_code, data = self.make_request('POST', '/referrals', 200, referral_data)
+        if success and data:
+            referral_id = data.get('id')
+            self.log_test("Create Referral", success, f"Referral ID: {referral_id}")
+            print(f"   Created: {data.get('referred_name')} referred by {data.get('referrer_name')}")
+            
+            # Convert referral
+            success, status_code, data = self.make_request('PUT', f'/referrals/{referral_id}/convert?member_id=test_member', 200)
+            if success and data:
+                self.log_test("Convert Referral", success, f"Status: {data.get('status')}")
+            else:
+                self.log_test("Convert Referral", False, f"Status: {status_code}")
+        else:
+            self.log_test("Create Referral", False, f"Status: {status_code}")
+
     def run_all_tests(self):
         """Run comprehensive test suite"""
         print("🚀 Starting GymPro Backend API Tests...")
@@ -398,6 +550,16 @@ class GymProAPITester:
         self.test_staff_management()
         self.test_notifications()
         self.test_payments()
+        
+        # Phase 2 tests
+        print("\n" + "="*50)
+        print("🆕 PHASE 2 FEATURES TESTING")
+        print("="*50)
+        self.test_settings()
+        self.test_ad_campaigns()
+        self.test_member_checkin()
+        self.test_gym_utilization()
+        self.test_referrals()
         
         # Print summary
         self.print_summary()

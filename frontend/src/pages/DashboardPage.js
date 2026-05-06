@@ -22,8 +22,8 @@ const CustomTooltip = ({ active, payload, label }) => {
   return (
     <div className="bg-zinc-900/95 border border-zinc-800 rounded-md px-3 py-2 text-xs shadow-xl">
       <p className="text-muted-foreground mb-1">{label}</p>
-      {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color }} className="font-medium">
+      {payload.map((p) => (
+        <p key={p.dataKey || p.name} style={{ color: p.color }} className="font-medium">
           {p.name}: {typeof p.value === 'number' ? `Rs.${p.value.toLocaleString()}` : p.value}
         </p>
       ))}
@@ -31,7 +31,7 @@ const CustomTooltip = ({ active, payload, label }) => {
   );
 };
 
-export default function DashboardPage() {
+export default function DashboardPage({ gymSettings }) {
   const [kpis, setKpis] = useState(null);
   const [charts, setCharts] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -93,12 +93,28 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6 animate-fade-in" data-testid="dashboard-page">
+      {/* Dynamic Gym Banner */}
+      {gymSettings?.banner_image_url && (
+        <div className="relative h-36 rounded-lg overflow-hidden border border-border" data-testid="gym-banner">
+          <img src={gymSettings.banner_image_url} alt={gymSettings.gym_name || 'Gym'} className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-r from-background via-background/70 to-transparent flex items-center px-8">
+            <div className="flex items-center gap-4">
+              {gymSettings.logo_url && <img src={gymSettings.logo_url} alt="Logo" className="w-14 h-14 rounded-md object-cover border border-border" />}
+              <div>
+                <h1 className="font-heading text-2xl font-bold tracking-tight uppercase text-foreground">{gymSettings.gym_name || 'GymPro'}</h1>
+                <p className="text-sm text-muted-foreground">Management Dashboard</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* KPI Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 stagger-children" data-testid="kpi-grid">
-        {kpiCards.map((kpi, i) => {
+        {kpiCards.map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <Card key={i} className="kpi-card border-border hover:border-primary/40 transition-colors duration-300">
+            <Card key={kpi.label} className="kpi-card border-border hover:border-primary/40 transition-colors duration-300">
               <CardContent className="p-5">
                 <div className="flex items-start justify-between mb-3">
                   <span className="text-xs font-medium tracking-wide uppercase text-muted-foreground">{kpi.label}</span>
@@ -152,8 +168,8 @@ export default function DashboardPage() {
                     outerRadius={85}
                     paddingAngle={3}
                   >
-                    {charts.expense_breakdown.map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                    {charts.expense_breakdown.map((entry, i) => (
+                      <Cell key={entry.category} fill={CHART_COLORS[i % CHART_COLORS.length]} />
                     ))}
                   </Pie>
                   <Tooltip content={<CustomTooltip />} />
@@ -163,9 +179,9 @@ export default function DashboardPage() {
               <div className="h-[260px] flex items-center justify-center text-sm text-muted-foreground">No expense data</div>
             )}
             <div className="flex flex-wrap gap-2 mt-2">
-              {charts?.expense_breakdown?.slice(0, 4).map((cat, i) => (
-                <span key={i} className="text-[10px] flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full" style={{ background: CHART_COLORS[i] }} />
+              {charts?.expense_breakdown?.slice(0, 4).map((cat) => (
+                <span key={cat.category} className="text-[10px] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full" style={{ background: CHART_COLORS[charts.expense_breakdown.indexOf(cat)] }} />
                   {cat.category}
                 </span>
               ))}
