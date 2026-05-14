@@ -35,31 +35,39 @@ Build a comprehensive Gym Management System with all gym operations in one place
 - Member referral program
 
 ### Phase 3 — RBAC + Dynamic Theme Customization (Feb 2026) ✅
-**RBAC (login_id-based)**
-- New `login_id` (username) field on users; backward compatible with email login
-- LoginPage UI: "Login ID or Email" field
-- Frontend `ROLE_ROUTES` matrix + `ProtectedRoute` redirects unauthorized routes to `/dashboard`
-- Sidebar nav filtered per role
-- Demo credentials: `owner` / `manager` / `trainer` / `frontdesk` (all pwd `admin123`)
-- Fixed RBAC gap: front_desk **cannot** DELETE members (was 200, now 403)
+- login by login_id (username) OR email
+- ROLE_ROUTES + ProtectedRoute role checks, sidebar filtered by role
+- Theme APIs: `/api/theme*`, presets, image uploads served via `/api/uploads/*`
+- Settings → Appearance tab with Presets/Colors/Backgrounds/Branding/Live Preview
+- Fixed RBAC gap: front_desk can no longer DELETE members
 
-**Dynamic Theme**
-- New endpoints:
-  - `GET /api/theme` (public)
-  - `GET /api/theme/presets` (6 presets)
-  - `PUT /api/theme/update` (owner)
-  - `POST /api/theme/apply-preset?preset=...` (owner)
-  - `POST /api/theme/upload-logo|upload-dashboard-bg|upload-login-bg` (owner, 5 MB max)
-  - `DELETE /api/theme/reset` (owner)
-- Theme fields: `primary_color`, `accent_color`, `sidebar_color`, `sidebar_text_color`, `background_color`, `text_color`, `font_family`, `dashboard_bg_url`, `login_bg_url`, `overlay_opacity`, `overlay_blur`, `preset`
-- Settings → **Appearance** tab: Presets · Colors · Backgrounds & Overlay · Branding · **Live Preview** card
-- Uploaded images served from `/api/uploads/*`
-- Theme applied via CSS variables (`document.documentElement.style.setProperty(...)`) — no page refresh
-- Dashboard background + login background render at runtime with overlay opacity/blur controls
+### Phase 4 — User Management + Permission-based RBAC (Feb 2026) ✅
+**Backend**
+- 22-permission catalog, grouped (Dashboard/Members/Payments/Reports/Staff/Attendance/Body Progress/Expenses/Salary/Settings)
+- `ROLE_DEFAULT_PERMISSIONS` map: owner=22, manager=13, trainer=5, front_desk=7
+- Endpoints (owner-only): `GET/POST /api/users`, `PUT/DELETE /api/users/{id}`, `PATCH /api/users/{id}/status`, `POST /api/users/{id}/reset-password`, `POST /api/users/generate-password`, `GET /api/users/permissions`, `GET /api/users/login-logs`
+- `POST /api/auth/logout` (records logout to login_logs)
+- Inactive user login → **403 "Your account is inactive. Contact gym owner."** (and logged)
+- All login attempts (success + failure) logged with IP + user-agent + reason
+- `last_login`, `last_login_ip`, `last_user_agent` tracked on the user document
+- Password generator pattern: `<Capitalized prefix><@/#/$><4-digit suffix>` e.g. `Trainer@5969`
+- `/api/auth/me` now returns the user's `permissions[]` (backfilled for legacy users on startup)
 
-## Testing Results — Iteration 3 (Phase 3)
-- Backend: 38/38 pytest pass after RBAC fix (was 37/38)
-- Frontend: 100% of Phase 3 flows pass (RBAC nav filter, role URL guard, all Appearance UI elements, preset apply, theme save, image uploads, sidebar logo/branding)
+**Frontend**
+- New `UserManagementPanel` (`/app/frontend/src/pages/UserManagementPanel.js`)
+- Settings → **User Management** tab (Owner only) with two sub-tabs:
+  - **Users**: searchable list (Name, Login ID, Role, Status, Last Login, Actions). Search + Role filter + Status filter. Per-row actions: Edit · Toggle Status · Reset Password · Delete.
+  - **Login Activity**: When · Login ID · Status · Reason · IP · Device/Browser
+- Add/Edit dialog with: full_name, mobile, email, login_id (disabled in edit), password + confirm, **Generate Password** button, role dropdown (auto-loads role defaults), status, **22-permission grid**
+- Credential display banner after create / reset → **Copy Credentials** button (clipboard)
+- Reset-password dialog: server-generated secure password
+- **Dynamic sidebar from `permissions[]`** via `PATH_PERMISSIONS` map (no longer role-hardcoded)
+- App-load refresh of `/auth/me` to keep permissions current
+
+## Testing Results
+- Iteration 4 (Phase 4): Backend 32/32 pass, Frontend ~95% (1 nit fixed: trainer no longer sees Referrals)
+- Iteration 3 (Phase 3): Backend 38/38, Frontend 100%
+- Iteration 1 (Phases 1+2): 98% overall
 
 ## Prioritized Backlog
 ### P1

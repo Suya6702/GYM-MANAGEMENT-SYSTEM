@@ -42,7 +42,7 @@ export const PATH_PERMISSIONS = {
   '/body-progress': 'progress.view',
   '/payments': 'payments.view',
   '/ad-campaigns': 'reports.view',
-  '/referrals': 'members.view',
+  '/referrals': 'members.add',
   '/notifications': 'members.view',
   '/settings': 'settings.theme',
 };
