@@ -7,6 +7,7 @@ import {
   Settings, Megaphone, Gift, LogIn
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ROLE_ROUTES } from '@/App';
 import '@/App.css';
 
 const navItems = [
@@ -41,18 +42,17 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
     front_desk: 'Front Desk',
   };
 
-  const filteredNav = navItems.filter(item => {
-    if (user?.role === 'trainer') {
-      return ['/body-progress', '/notifications', '/check-in'].includes(item.path);
-    }
-    if (user?.role === 'front_desk') {
-      return ['/members', '/notifications', '/payments', '/check-in', '/referrals'].includes(item.path);
-    }
-    return true;
-  });
+  const allowed = ROLE_ROUTES[user?.role] || [];
+  const ownerAll = allowed.includes('*');
+  const filteredNav = navItems.filter(item => ownerAll || allowed.includes(item.path));
 
   const gymName = gymSettings?.gym_name || 'GymPro';
   const logoUrl = gymSettings?.logo_url;
+  const backendUrl = process.env.REACT_APP_BACKEND_URL || '';
+  const resolvedLogo = logoUrl && logoUrl.startsWith('/') ? `${backendUrl}${logoUrl}` : logoUrl;
+  const sidebarBg = gymSettings?.theme?.sidebar_color;
+  const sidebarText = gymSettings?.theme?.sidebar_text_color;
+  const sidebarStyle = sidebarBg ? { backgroundColor: sidebarBg, color: sidebarText || undefined } : undefined;
 
   return (
     <div className="flex h-screen overflow-hidden bg-background" data-testid="app-layout">
@@ -67,6 +67,7 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
       {/* Sidebar */}
       <aside
         data-testid="sidebar"
+        style={sidebarStyle}
         className={cn(
           "fixed lg:static inset-y-0 left-0 z-50 w-64 flex flex-col border-r border-border bg-card/95 backdrop-blur-xl transition-transform duration-300",
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
@@ -75,14 +76,14 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
         {/* Logo */}
         <div className="flex items-center justify-between h-16 px-6 border-b border-border">
           <Link to="/dashboard" className="flex items-center gap-2.5">
-            {logoUrl ? (
-              <img src={logoUrl} alt={gymName} className="w-8 h-8 rounded-sm object-cover" />
+            {resolvedLogo ? (
+              <img src={resolvedLogo} alt={gymName} className="w-8 h-8 rounded-sm object-cover" data-testid="sidebar-logo" />
             ) : (
               <div className="w-8 h-8 rounded-sm bg-primary flex items-center justify-center">
                 <Dumbbell className="w-4.5 h-4.5 text-primary-foreground" />
               </div>
             )}
-            <span className="font-heading text-xl font-bold tracking-tight text-foreground uppercase">
+            <span className="font-heading text-xl font-bold tracking-tight text-foreground uppercase" data-testid="sidebar-gym-name">
               {gymName}
             </span>
           </Link>

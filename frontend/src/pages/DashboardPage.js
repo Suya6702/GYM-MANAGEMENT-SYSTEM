@@ -91,15 +91,44 @@ export default function DashboardPage({ gymSettings }) {
     return `${diff}d left`;
   };
 
+  const backendUrl = process.env.REACT_APP_BACKEND_URL || '';
+  const resolveUrl = (u) => (u && u.startsWith('/') ? `${backendUrl}${u}` : u);
+  const dashboardBg = gymSettings?.theme?.dashboard_bg_url;
+  const overlayOpacity = gymSettings?.theme?.overlay_opacity ?? 0.6;
+  const overlayBlur = gymSettings?.theme?.overlay_blur ?? 8;
+  const bgColor = gymSettings?.theme?.background_color;
+
   return (
-    <div className="space-y-6 animate-fade-in" data-testid="dashboard-page">
+    <div
+      className="space-y-6 animate-fade-in relative"
+      data-testid="dashboard-page"
+      style={dashboardBg ? {
+        backgroundImage: `linear-gradient(${bgColor || 'rgba(9,9,11,1)'}${overlayOpacity ? '' : ''}, transparent), url("${resolveUrl(dashboardBg)}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundAttachment: 'fixed',
+      } : undefined}
+    >
+      {dashboardBg && (
+        <div
+          className="fixed inset-0 -z-10 pointer-events-none"
+          style={{
+            backgroundImage: `url("${resolveUrl(dashboardBg)}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          }}
+          data-testid="dashboard-bg-image"
+        >
+          <div className="absolute inset-0" style={{ backgroundColor: bgColor || '#09090B', opacity: overlayOpacity, backdropFilter: `blur(${overlayBlur}px)` }} />
+        </div>
+      )}
       {/* Dynamic Gym Banner */}
       {gymSettings?.banner_image_url && (
         <div className="relative h-36 rounded-lg overflow-hidden border border-border" data-testid="gym-banner">
-          <img src={gymSettings.banner_image_url} alt={gymSettings.gym_name || 'Gym'} className="w-full h-full object-cover" />
+          <img src={resolveUrl(gymSettings.banner_image_url)} alt={gymSettings.gym_name || 'Gym'} className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-r from-background via-background/70 to-transparent flex items-center px-8">
             <div className="flex items-center gap-4">
-              {gymSettings.logo_url && <img src={gymSettings.logo_url} alt="Logo" className="w-14 h-14 rounded-md object-cover border border-border" />}
+              {gymSettings.logo_url && <img src={resolveUrl(gymSettings.logo_url)} alt="Logo" className="w-14 h-14 rounded-md object-cover border border-border" />}
               <div>
                 <h1 className="font-heading text-2xl font-bold tracking-tight uppercase text-foreground">{gymSettings.gym_name || 'GymPro'}</h1>
                 <p className="text-sm text-muted-foreground">Management Dashboard</p>

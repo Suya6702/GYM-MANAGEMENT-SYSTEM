@@ -1,0 +1,65 @@
+{
+  "summary": "Phase 3 testing complete. Backend: 37/38 pytest pass (login_id + email login, theme GET/presets/update/apply-preset/uploads/reset all green, RBAC enforced on most endpoints, full regression on Phase 1+2 endpoints all 200). Frontend: login page shows login-id-input + demo helper + login-bg-image; owner login redirects to /dashboard; all 4 Settings tabs present; Appearance tab renders 6 presets, all color/bg/upload/slider/save data-testids; preset apply + save shows 'Theme updated' toast; sidebar correctly role-filtered (owner 12, trainer 5, front_desk 6); trainer URL-guard redirects /settings and /expenses to /dashboard; legacy email login works.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "DELETE /api/members/{id}", "issue": "front_desk role is able to delete members (got 200, expected 403). RBAC permission map missing 'delete_member' restriction for front_desk.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Sidebar", "issues": ["sidebar-logo data-testid only present when logo image is uploaded; falls back to Dumbbell icon without a testid. Consider adding data-testid='sidebar-logo-fallback' on the fallback element so tests can always assert branding presence."]},
+      {"screen": "Dashboard", "issues": ["dashboard-bg-image is conditionally rendered only when dashboard_bg_url is set (expected behaviour, just noting for test authors)."]}
+    ]
+  },
+  "passed_tests": [
+    "Backend: login by login_id (owner/manager/trainer/frontdesk) returns access_token + user with login_id field",
+    "Backend: legacy login by email works",
+    "Backend: invalid creds → 401",
+    "Backend: GET /api/theme public, returns gym_name + theme",
+    "Backend: GET /api/theme/presets returns 6 expected presets each with primary/accent/sidebar colors",
+    "Backend: PUT /api/theme/update (owner) persists; trainer → 403",
+    "Backend: POST /api/theme/apply-preset?preset=royal-blue owner OK; unknown preset → 400; trainer → 403",
+    "Backend: POST /api/theme/upload-logo|upload-dashboard-bg|upload-login-bg owner returns /api/uploads/<file>; file fetchable via GET; non-owner → 403",
+    "Backend: DELETE /api/theme/reset owner OK; manager → 403",
+    "Backend: trainer cannot POST /api/membership-plans (403)",
+    "Backend: manager can POST /api/auth/register",
+    "Backend regression: dashboard/kpis, dashboard/charts, members, expenses, cash-flow, cash-flow/balances, staff, notifications, payments, settings, ad-campaigns, referrals, member-attendance, gym-utilization, membership-plans — all 200 with owner token",
+    "Frontend: login-id-input + login-bg-image visible, demo helper shows owner/manager/trainer/frontdesk",
+    "Frontend: login with login_id 'owner' redirects to /dashboard; legacy email login works too",
+    "Frontend: Owner sidebar contains 12 nav items (data-testid nav-* for each)",
+    "Frontend: Trainer sidebar has: dashboard, members, check-in, body-progress, notifications (5 items, matches spec)",
+    "Frontend: Front-desk sidebar has: dashboard, members, check-in, payments, referrals, notifications (6 items, matches spec)",
+    "Frontend: Trainer hitting /settings and /expenses URL is redirected to /dashboard",
+    "Frontend: Settings page (owner) shows 4 tabs: tab-profile, tab-appearance, tab-whatsapp, tab-razorpay",
+    "Frontend: Appearance tab — 6 preset cards present (preset-electric-orange, preset-royal-blue, preset-forest-green, preset-midnight-purple, preset-crimson, preset-platinum-light)",
+    "Frontend: Appearance tab — upload-login-bg-btn, upload-dashboard-bg-btn, overlay-opacity-slider, overlay-blur-slider, upload-logo-btn, save-theme-btn all present",
+    "Frontend: Click preset-royal-blue + save-theme-btn → 'Theme updated' toast renders; Live Preview card visible on right",
+    "Frontend: sidebar-gym-name renders gym name from /api/settings/public"
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_phase3.py",
+    "/app/test_reports/pytest/phase3_results.xml"
+  ],
+  "action_items": [
+    "BACKEND HIGH: Add RBAC check so front_desk cannot DELETE /api/members/{id} (currently returns 200, should be 403). Verify other destructive endpoints (DELETE staff, DELETE expenses, DELETE plans) for similar gaps."
+  ],
+  "critical_code_review_comments": [
+    "RBAC permission matrix in backend appears incomplete for destructive member operations — front_desk should be read+create/update only.",
+    "Sidebar logo fallback (Dumbbell icon) has no data-testid, making it impossible for tests to assert branding when no logo is uploaded.",
+    "Demo helper clickable links on LoginPage do not appear to auto-fill the login_id field (minor UX; user can copy the values).",
+    "/api/uploads static mount returns absolute paths starting with /api/uploads/ which combine cleanly with REACT_APP_BACKEND_URL — verified working."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_phase3.py"
+  ],
+  "success_rate": {"backend": "97.4% (37/38)", "frontend": "100% of Phase 3 flows tested"},
+  "test_credentials": "owner/manager/trainer/frontdesk all with password admin123; email login owner@gympro.com also works (see /app/memory/test_credentials.md)",
+  "seed_data_creation": "POST /api/seed invoked at session start (idempotent)",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Phase 3 RBAC + theme dynamic customization works end-to-end except front_desk DELETE /api/members{id} returning 200 (should be 403). Pytest suite at /app/backend/tests/test_phase3.py is the regression suite — keep using it. The only failure (test_frontdesk_cannot_delete_member) reproduces the bug. Frontend assertions for sidebar-logo require uploading a logo first; without one the fallback icon has no data-testid.",
+  "rca of the issue": "front_desk DELETE member: The role-based permission map in backend/server.py for the DELETE /api/members/{id} route most likely only blocks 'trainer' (or only allows specific roles via require_role) but does not include front_desk in the deny/exclusion. Mitigation: restrict DELETE /api/members to owner+manager only (Depends(require_role(['owner','manager'])))."
+}

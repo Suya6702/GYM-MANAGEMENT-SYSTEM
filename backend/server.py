@@ -1,5 +1,6 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Query, UploadFile, File, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -43,7 +44,8 @@ api = APIRouter(prefix="/api")
 # ──────────────────────────────────────────
 
 class LoginRequest(BaseModel):
-    email: str
+    login_id: Optional[str] = None  # username OR email
+    email: Optional[str] = None  # backward compatibility
     password: str
 
 class RegisterRequest(BaseModel):
@@ -51,6 +53,7 @@ class RegisterRequest(BaseModel):
     password: str
     full_name: str
     role: str = "front_desk"
+    login_id: Optional[str] = None
 
 class MemberCreate(BaseModel):
     full_name: str
@@ -149,6 +152,15 @@ class ThemeUpdate(BaseModel):
     primary_color: Optional[str] = None
     accent_color: Optional[str] = None
     sidebar_color: Optional[str] = None
+    sidebar_text_color: Optional[str] = None
+    background_color: Optional[str] = None
+    text_color: Optional[str] = None
+    font_family: Optional[str] = None
+    dashboard_bg_url: Optional[str] = None
+    login_bg_url: Optional[str] = None
+    overlay_opacity: Optional[float] = None  # 0..1
+    overlay_blur: Optional[int] = None  # px
+    preset: Optional[str] = None
 
 class WhatsAppConfig(BaseModel):
     phone_number_id: Optional[str] = None
@@ -199,7 +211,17 @@ def clean_docs(docs):
 
 @api.post("/auth/login")
 async def login(req: LoginRequest):
-    user = await db.users.find_one({"email": req.email}, {"_id": 0})
+    identifier = (req.login_id or req.email or "").strip()
+    if not identifier:
+        raise HTTPException(status_code=400, detail="login_id or email required")
+    # Look up by login_id (case-insensitive) OR email (case-insensitive)
+    user = await db.users.find_one({
+        "$or": [
+            {"login_id": identifier.lower()},
+            {"email": identifier.lower()},
+            {"email": identifier},
+        ]
+    }, {"_id": 0})
     if not user or not verify_password(req.password, user['password_hash']):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = create_token(user['id'], user['role'], user['email'])
@@ -216,16 +238,21 @@ async def register(req: RegisterRequest, current_user: dict = Depends(get_curren
     existing = await db.users.find_one({"email": req.email})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
+    if req.login_id:
+        existing_lid = await db.users.find_one({"login_id": req.login_id.lower()})
+        if existing_lid:
+            raise HTTPException(status_code=400, detail="Login ID already taken")
     user = {
         "id": gen_id(),
         "email": req.email,
+        "login_id": (req.login_id or req.email.split('@')[0]).lower(),
         "password_hash": hash_password(req.password),
         "full_name": req.full_name,
         "role": req.role,
         "created_at": now_iso()
     }
     await db.users.insert_one(user)
-    del user['_id']
+    user.pop('_id', None)
     del user['password_hash']
     return user
 
@@ -1098,10 +1125,10 @@ async def seed_data():
 
     # Users
     users = [
-        {"id": gen_id(), "email": "owner@gympro.com", "password_hash": hash_password("admin123"), "full_name": "Rajesh Kumar", "role": "owner", "created_at": now_iso()},
-        {"id": gen_id(), "email": "manager@gympro.com", "password_hash": hash_password("admin123"), "full_name": "Priya Sharma", "role": "manager", "created_at": now_iso()},
-        {"id": gen_id(), "email": "trainer@gympro.com", "password_hash": hash_password("admin123"), "full_name": "Vikram Singh", "role": "trainer", "created_at": now_iso()},
-        {"id": gen_id(), "email": "desk@gympro.com", "password_hash": hash_password("admin123"), "full_name": "Anita Patel", "role": "front_desk", "created_at": now_iso()},
+        {"id": gen_id(), "email": "owner@gympro.com", "login_id": "owner", "password_hash": hash_password("admin123"), "full_name": "Rajesh Kumar", "role": "owner", "created_at": now_iso()},
+        {"id": gen_id(), "email": "manager@gympro.com", "login_id": "manager", "password_hash": hash_password("admin123"), "full_name": "Priya Sharma", "role": "manager", "created_at": now_iso()},
+        {"id": gen_id(), "email": "trainer@gympro.com", "login_id": "trainer", "password_hash": hash_password("admin123"), "full_name": "Vikram Singh", "role": "trainer", "created_at": now_iso()},
+        {"id": gen_id(), "email": "desk@gympro.com", "login_id": "frontdesk", "password_hash": hash_password("admin123"), "full_name": "Anita Patel", "role": "front_desk", "created_at": now_iso()},
     ]
     await db.users.insert_many(users)
 
@@ -1345,10 +1372,10 @@ async def seed_data():
         await db.notification_logs.insert_many(notif_logs)
 
     return {"message": "Seed data created successfully", "seeded": True, "credentials": {
-        "owner": {"email": "owner@gympro.com", "password": "admin123"},
-        "manager": {"email": "manager@gympro.com", "password": "admin123"},
-        "trainer": {"email": "trainer@gympro.com", "password": "admin123"},
-        "front_desk": {"email": "desk@gympro.com", "password": "admin123"}
+        "owner": {"login_id": "owner", "email": "owner@gympro.com", "password": "admin123"},
+        "manager": {"login_id": "manager", "email": "manager@gympro.com", "password": "admin123"},
+        "trainer": {"login_id": "trainer", "email": "trainer@gympro.com", "password": "admin123"},
+        "front_desk": {"login_id": "frontdesk", "email": "desk@gympro.com", "password": "admin123"}
     }}
 
 # ──────────────────────────────────────────
@@ -1364,7 +1391,20 @@ DEFAULT_SETTINGS = {
     "phone": "",
     "email": "",
     "currency": "INR",
-    "theme": {"primary_color": "#F97316", "accent_color": "#3B82F6", "sidebar_color": "#18181B"},
+    "theme": {
+        "primary_color": "#F97316",
+        "accent_color": "#3B82F6",
+        "sidebar_color": "#18181B",
+        "sidebar_text_color": "#FAFAFA",
+        "background_color": "#09090B",
+        "text_color": "#FAFAFA",
+        "font_family": "Inter",
+        "dashboard_bg_url": "",
+        "login_bg_url": "",
+        "overlay_opacity": 0.6,
+        "overlay_blur": 8,
+        "preset": "electric-orange",
+    },
     "whatsapp": {"phone_number_id": "", "access_token": "", "business_account_id": "", "configured": False},
     "razorpay": {"key_id": "", "key_secret": "", "configured": False},
 }
@@ -1901,7 +1941,135 @@ async def root():
 async def health():
     return {"status": "healthy"}
 
+# ──────────────────────────────────────────
+# THEME / APPEARANCE — Phase 3
+# ──────────────────────────────────────────
+
+UPLOADS_DIR = ROOT_DIR / 'uploads'
+UPLOADS_DIR.mkdir(exist_ok=True)
+ALLOWED_IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}
+
+THEME_PRESETS = {
+    "electric-orange": {"primary_color": "#F97316", "accent_color": "#3B82F6", "sidebar_color": "#18181B", "background_color": "#09090B"},
+    "royal-blue":      {"primary_color": "#3B82F6", "accent_color": "#06B6D4", "sidebar_color": "#0F172A", "background_color": "#0B1220"},
+    "forest-green":    {"primary_color": "#22C55E", "accent_color": "#84CC16", "sidebar_color": "#0B1A12", "background_color": "#071A0D"},
+    "midnight-purple": {"primary_color": "#8B5CF6", "accent_color": "#EC4899", "sidebar_color": "#1A1130", "background_color": "#0E0820"},
+    "crimson":         {"primary_color": "#EF4444", "accent_color": "#F59E0B", "sidebar_color": "#1A0808", "background_color": "#140404"},
+    "platinum-light":  {"primary_color": "#0F172A", "accent_color": "#3B82F6", "sidebar_color": "#F1F5F9", "background_color": "#FFFFFF", "sidebar_text_color": "#0F172A", "text_color": "#0F172A"},
+}
+
+@api.get("/theme")
+async def get_theme():
+    """Public theme endpoint — no auth required, used by login page."""
+    settings = await get_settings()
+    return {
+        "gym_name": settings.get("gym_name", "GymPro"),
+        "logo_url": settings.get("logo_url", ""),
+        "theme": settings.get("theme", {}),
+    }
+
+@api.get("/theme/presets")
+async def list_theme_presets():
+    return [{"key": k, **v} for k, v in THEME_PRESETS.items()]
+
+@api.put("/theme/update")
+async def theme_update(req: ThemeUpdate, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update theme")
+    update = {}
+    # If a preset is supplied, expand it as defaults first
+    if req.preset and req.preset in THEME_PRESETS:
+        for k, v in THEME_PRESETS[req.preset].items():
+            update[f"theme.{k}"] = v
+        update["theme.preset"] = req.preset
+    for k, v in req.model_dump(exclude={"preset"}).items():
+        if v is not None:
+            update[f"theme.{k}"] = v
+    if update:
+        await db.settings.update_one({"id": "gym_settings"}, {"$set": update}, upsert=True)
+    return await get_settings()
+
+@api.post("/theme/apply-preset")
+async def apply_preset(preset: str = Query(...), current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update theme")
+    if preset not in THEME_PRESETS:
+        raise HTTPException(status_code=400, detail="Unknown preset")
+    update = {f"theme.{k}": v for k, v in THEME_PRESETS[preset].items()}
+    update["theme.preset"] = preset
+    await db.settings.update_one({"id": "gym_settings"}, {"$set": update}, upsert=True)
+    return await get_settings()
+
+async def _save_upload(file: UploadFile, prefix: str) -> str:
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in ALLOWED_IMG_EXT:
+        raise HTTPException(status_code=400, detail=f"Unsupported file type {ext}")
+    contents = await file.read()
+    if len(contents) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 5MB)")
+    fname = f"{prefix}_{gen_id()}{ext}"
+    dest = UPLOADS_DIR / fname
+    dest.write_bytes(contents)
+    return f"/api/uploads/{fname}"
+
+@api.post("/theme/upload-logo")
+async def upload_logo(file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update branding")
+    url = await _save_upload(file, "logo")
+    await db.settings.update_one({"id": "gym_settings"}, {"$set": {"logo_url": url}}, upsert=True)
+    return {"url": url}
+
+@api.post("/theme/upload-dashboard-bg")
+async def upload_dashboard_bg(file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update theme")
+    url = await _save_upload(file, "dashboard_bg")
+    await db.settings.update_one({"id": "gym_settings"}, {"$set": {"theme.dashboard_bg_url": url}}, upsert=True)
+    return {"url": url}
+
+@api.post("/theme/upload-login-bg")
+async def upload_login_bg(file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can update theme")
+    url = await _save_upload(file, "login_bg")
+    await db.settings.update_one({"id": "gym_settings"}, {"$set": {"theme.login_bg_url": url}}, upsert=True)
+    return {"url": url}
+
+@api.delete("/theme/reset")
+async def reset_theme(current_user: dict = Depends(get_current_user)):
+    if current_user['role'] != 'owner':
+        raise HTTPException(status_code=403, detail="Only owner can reset theme")
+    await db.settings.update_one(
+        {"id": "gym_settings"},
+        {"$set": {"theme": DEFAULT_SETTINGS["theme"]}},
+        upsert=True,
+    )
+    return await get_settings()
+
+@app.on_event("startup")
+async def _backfill_login_ids():
+    """Ensure existing seeded users have login_id (idempotent)."""
+    try:
+        cursor = db.users.find({"login_id": {"$exists": False}}, {"_id": 0, "id": 1, "email": 1})
+        async for u in cursor:
+            email = (u.get('email') or '').lower()
+            if not email:
+                continue
+            # Map known emails to clean login_ids; fallback to email prefix
+            mapping = {
+                "owner@gympro.com": "owner",
+                "manager@gympro.com": "manager",
+                "trainer@gympro.com": "trainer",
+                "desk@gympro.com": "frontdesk",
+            }
+            lid = mapping.get(email, email.split('@')[0])
+            await db.users.update_one({"id": u['id']}, {"$set": {"login_id": lid}})
+    except Exception as e:
+        logger.warning(f"Login ID backfill skipped: {e}")
+
 app.include_router(api)
+app.mount("/api/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
