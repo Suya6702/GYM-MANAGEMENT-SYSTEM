@@ -79,7 +79,7 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
             {resolvedLogo ? (
               <img src={resolvedLogo} alt={gymName} className="w-8 h-8 rounded-sm object-cover" data-testid="sidebar-logo" />
             ) : (
-              <div className="w-8 h-8 rounded-sm bg-primary flex items-center justify-center">
+              <div className="w-8 h-8 rounded-sm bg-primary flex items-center justify-center" data-testid="sidebar-logo-fallback">
                 <Dumbbell className="w-4.5 h-4.5 text-primary-foreground" />
               </div>
             )}

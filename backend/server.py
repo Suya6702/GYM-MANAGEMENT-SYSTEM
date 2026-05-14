@@ -514,6 +514,8 @@ async def update_member(member_id: str, req: MemberCreate, current_user: dict = 
 
 @api.delete("/members/{member_id}")
 async def delete_member(member_id: str, current_user: dict = Depends(get_current_user)):
+    if current_user['role'] not in ['owner', 'manager']:
+        raise HTTPException(status_code=403, detail="Not authorized to delete members")
     result = await db.members.update_one({"id": member_id}, {"$set": {"is_deleted": True}})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Member not found")
