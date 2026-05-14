@@ -7,7 +7,7 @@ import {
   Settings, Megaphone, Gift, LogIn
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ROLE_ROUTES } from '@/App';
+import { PATH_PERMISSIONS, ROLE_ROUTES } from '@/App';
 import '@/App.css';
 
 const navItems = [
@@ -30,8 +30,8 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    onLogout();
+  const handleLogout = async () => {
+    await onLogout();
     navigate('/login');
   };
 
@@ -43,8 +43,15 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
   };
 
   const allowed = ROLE_ROUTES[user?.role] || [];
-  const ownerAll = allowed.includes('*');
-  const filteredNav = navItems.filter(item => ownerAll || allowed.includes(item.path));
+  const ownerAll = allowed.includes('*') || user?.role === 'owner';
+  const userPerms = user?.permissions || [];
+  const filteredNav = navItems.filter(item => {
+    if (ownerAll) return true;
+    const reqPerm = PATH_PERMISSIONS[item.path];
+    // Prefer permissions if user has any; otherwise legacy role allowlist
+    if (userPerms.length > 0) return reqPerm ? userPerms.includes(reqPerm) : false;
+    return allowed.includes(item.path);
+  });
 
   const gymName = gymSettings?.gym_name || 'GymPro';
   const logoUrl = gymSettings?.logo_url;

@@ -171,6 +171,32 @@ class RazorpayConfig(BaseModel):
     key_id: Optional[str] = None
     key_secret: Optional[str] = None
 
+class UserManageCreate(BaseModel):
+    full_name: str
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    login_id: str
+    password: Optional[str] = None  # optional — server generates if omitted/auto
+    generate_password: bool = False
+    role: str = "front_desk"
+    permissions: Optional[List[str]] = None  # if None, uses role defaults
+    status: str = "Active"
+
+class UserManageUpdate(BaseModel):
+    full_name: Optional[str] = None
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    role: Optional[str] = None
+    permissions: Optional[List[str]] = None
+    status: Optional[str] = None
+
+class UserStatusUpdate(BaseModel):
+    status: str  # "Active" | "Inactive"
+
+class UserPasswordReset(BaseModel):
+    new_password: Optional[str] = None
+    generate: bool = False
+
 class AdCampaignCreate(BaseModel):
     name: str
     platform: str
@@ -206,15 +232,96 @@ def clean_docs(docs):
     return [clean_doc(d) for d in docs]
 
 # ──────────────────────────────────────────
+# PERMISSIONS CATALOG (Phase 4 — RBAC + permissions)
+# ──────────────────────────────────────────
+
+PERMISSIONS = [
+    # group, key, label
+    {"group": "Dashboard",     "key": "dashboard.view",   "label": "View Dashboard"},
+    {"group": "Members",       "key": "members.view",     "label": "View Members"},
+    {"group": "Members",       "key": "members.add",      "label": "Add Members"},
+    {"group": "Members",       "key": "members.edit",     "label": "Edit Members"},
+    {"group": "Members",       "key": "members.delete",   "label": "Delete Members"},
+    {"group": "Payments",      "key": "payments.view",    "label": "View Payments"},
+    {"group": "Payments",      "key": "payments.collect", "label": "Collect Payments"},
+    {"group": "Payments",      "key": "payments.refund",  "label": "Refund Payments"},
+    {"group": "Reports",       "key": "reports.view",     "label": "View Reports"},
+    {"group": "Reports",       "key": "reports.export",   "label": "Export Reports"},
+    {"group": "Staff",         "key": "staff.view",       "label": "View Staff"},
+    {"group": "Staff",         "key": "staff.manage",     "label": "Manage Staff"},
+    {"group": "Attendance",    "key": "attendance.mark",  "label": "Mark Attendance"},
+    {"group": "Body Progress", "key": "progress.view",    "label": "View Progress"},
+    {"group": "Body Progress", "key": "progress.update",  "label": "Update Progress"},
+    {"group": "Expenses",      "key": "expenses.view",    "label": "View Expenses"},
+    {"group": "Expenses",      "key": "expenses.add",     "label": "Add Expenses"},
+    {"group": "Expenses",      "key": "expenses.edit",    "label": "Edit Expenses"},
+    {"group": "Salary",        "key": "salary.view",      "label": "View Salary"},
+    {"group": "Salary",        "key": "salary.manage",    "label": "Manage Salary"},
+    {"group": "Settings",      "key": "settings.theme",   "label": "Theme Settings"},
+    {"group": "Settings",      "key": "settings.users",   "label": "User Management"},
+]
+ALL_PERMISSION_KEYS = [p["key"] for p in PERMISSIONS]
+
+ROLE_DEFAULT_PERMISSIONS = {
+    "owner": ALL_PERMISSION_KEYS[:],
+    "manager": [
+        "dashboard.view",
+        "members.view", "members.add", "members.edit",
+        "payments.view", "payments.collect",
+        "reports.view", "reports.export",
+        "staff.view",
+        "attendance.mark",
+        "expenses.view", "expenses.add", "expenses.edit",
+    ],
+    "trainer": [
+        "dashboard.view",
+        "members.view",
+        "progress.view", "progress.update",
+        "attendance.mark",
+    ],
+    "front_desk": [
+        "dashboard.view",
+        "members.view", "members.add", "members.edit",
+        "payments.view", "payments.collect",
+        "attendance.mark",
+    ],
+}
+
+def default_permissions_for(role: str) -> List[str]:
+    return list(ROLE_DEFAULT_PERMISSIONS.get(role, []))
+
+def _gen_password(prefix_hint: Optional[str] = None) -> str:
+    """Memorable secure password: GYM@Name2026 or Trainer#1234"""
+    import secrets
+    base = (prefix_hint or "GYM").strip().split()[0][:8].capitalize() or "GYM"
+    # 4-digit suffix
+    n = secrets.randbelow(9000) + 1000
+    sep = secrets.choice(["@", "#", "$"])
+    return f"{base}{sep}{n}"
+
+def _client_meta(request: Optional[Request]) -> Dict[str, str]:
+    if not request:
+        return {"ip": "", "user_agent": ""}
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "")
+    if ip and "," in ip:
+        ip = ip.split(",")[0].strip()
+    return {"ip": ip, "user_agent": request.headers.get("user-agent", "")[:300]}
+
+async def require_owner(current_user: dict = Depends(get_current_user)):
+    if current_user.get('role') != 'owner':
+        raise HTTPException(status_code=403, detail="Owner access only")
+    return current_user
+
+# ──────────────────────────────────────────
 # AUTH ROUTES
 # ──────────────────────────────────────────
 
 @api.post("/auth/login")
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
     identifier = (req.login_id or req.email or "").strip()
+    meta = _client_meta(request)
     if not identifier:
         raise HTTPException(status_code=400, detail="login_id or email required")
-    # Look up by login_id (case-insensitive) OR email (case-insensitive)
     user = await db.users.find_one({
         "$or": [
             {"login_id": identifier.lower()},
@@ -222,14 +329,72 @@ async def login(req: LoginRequest):
             {"email": identifier},
         ]
     }, {"_id": 0})
+
     if not user or not verify_password(req.password, user['password_hash']):
+        await db.login_logs.insert_one({
+            "id": gen_id(),
+            "login_id": identifier,
+            "user_id": user['id'] if user else None,
+            "success": False,
+            "reason": "Invalid credentials",
+            "ip": meta["ip"],
+            "user_agent": meta["user_agent"],
+            "at": now_iso(),
+        })
         raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    if (user.get('status') or 'Active') != 'Active':
+        await db.login_logs.insert_one({
+            "id": gen_id(),
+            "login_id": identifier,
+            "user_id": user['id'],
+            "success": False,
+            "reason": "Account inactive",
+            "ip": meta["ip"],
+            "user_agent": meta["user_agent"],
+            "at": now_iso(),
+        })
+        raise HTTPException(status_code=403, detail="Your account is inactive. Contact gym owner.")
+
+    # ensure permissions field exists
+    perms = user.get('permissions') or default_permissions_for(user.get('role', 'front_desk'))
+
     token = create_token(user['id'], user['role'], user['email'])
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {k: v for k, v in user.items() if k != 'password_hash'}
-    }
+
+    # update last_login + log success
+    await db.users.update_one(
+        {"id": user['id']},
+        {"$set": {"last_login": now_iso(), "last_login_ip": meta["ip"], "last_user_agent": meta["user_agent"]}}
+    )
+    await db.login_logs.insert_one({
+        "id": gen_id(),
+        "login_id": user.get('login_id') or user.get('email'),
+        "user_id": user['id'],
+        "success": True,
+        "reason": "OK",
+        "ip": meta["ip"],
+        "user_agent": meta["user_agent"],
+        "at": now_iso(),
+    })
+
+    user.pop('password_hash', None)
+    user['permissions'] = perms
+    return {"access_token": token, "token_type": "bearer", "user": user}
+
+@api.post("/auth/logout")
+async def logout(request: Request, current_user: dict = Depends(get_current_user)):
+    meta = _client_meta(request)
+    await db.login_logs.insert_one({
+        "id": gen_id(),
+        "user_id": current_user.get('user_id'),
+        "login_id": current_user.get('email'),
+        "success": True,
+        "reason": "Logout",
+        "ip": meta["ip"],
+        "user_agent": meta["user_agent"],
+        "at": now_iso(),
+    })
+    return {"message": "Logged out"}
 
 @api.post("/auth/register")
 async def register(req: RegisterRequest, current_user: dict = Depends(get_current_user)):
@@ -261,6 +426,8 @@ async def get_me(current_user: dict = Depends(get_current_user)):
     user = await db.users.find_one({"id": current_user['user_id']}, {"_id": 0, "password_hash": 0})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if not user.get('permissions'):
+        user['permissions'] = default_permissions_for(user.get('role', 'front_desk'))
     return user
 
 # ──────────────────────────────────────────
@@ -1127,10 +1294,10 @@ async def seed_data():
 
     # Users
     users = [
-        {"id": gen_id(), "email": "owner@gympro.com", "login_id": "owner", "password_hash": hash_password("admin123"), "full_name": "Rajesh Kumar", "role": "owner", "created_at": now_iso()},
-        {"id": gen_id(), "email": "manager@gympro.com", "login_id": "manager", "password_hash": hash_password("admin123"), "full_name": "Priya Sharma", "role": "manager", "created_at": now_iso()},
-        {"id": gen_id(), "email": "trainer@gympro.com", "login_id": "trainer", "password_hash": hash_password("admin123"), "full_name": "Vikram Singh", "role": "trainer", "created_at": now_iso()},
-        {"id": gen_id(), "email": "desk@gympro.com", "login_id": "frontdesk", "password_hash": hash_password("admin123"), "full_name": "Anita Patel", "role": "front_desk", "created_at": now_iso()},
+        {"id": gen_id(), "email": "owner@gympro.com", "login_id": "owner", "mobile": "9000000001", "password_hash": hash_password("admin123"), "full_name": "Rajesh Kumar", "role": "owner", "permissions": default_permissions_for("owner"), "status": "Active", "created_at": now_iso()},
+        {"id": gen_id(), "email": "manager@gympro.com", "login_id": "manager", "mobile": "9000000002", "password_hash": hash_password("admin123"), "full_name": "Priya Sharma", "role": "manager", "permissions": default_permissions_for("manager"), "status": "Active", "created_at": now_iso()},
+        {"id": gen_id(), "email": "trainer@gympro.com", "login_id": "trainer", "mobile": "9000000003", "password_hash": hash_password("admin123"), "full_name": "Vikram Singh", "role": "trainer", "permissions": default_permissions_for("trainer"), "status": "Active", "created_at": now_iso()},
+        {"id": gen_id(), "email": "desk@gympro.com", "login_id": "frontdesk", "mobile": "9000000004", "password_hash": hash_password("admin123"), "full_name": "Anita Patel", "role": "front_desk", "permissions": default_permissions_for("front_desk"), "status": "Active", "created_at": now_iso()},
     ]
     await db.users.insert_many(users)
 
@@ -2051,24 +2218,221 @@ async def reset_theme(current_user: dict = Depends(get_current_user)):
 
 @app.on_event("startup")
 async def _backfill_login_ids():
-    """Ensure existing seeded users have login_id (idempotent)."""
+    """Ensure existing seeded users have login_id, status, and permissions (idempotent)."""
     try:
-        cursor = db.users.find({"login_id": {"$exists": False}}, {"_id": 0, "id": 1, "email": 1})
+        cursor = db.users.find({}, {"_id": 0, "id": 1, "email": 1, "login_id": 1, "role": 1, "status": 1, "permissions": 1})
         async for u in cursor:
+            updates = {}
             email = (u.get('email') or '').lower()
-            if not email:
-                continue
-            # Map known emails to clean login_ids; fallback to email prefix
-            mapping = {
-                "owner@gympro.com": "owner",
-                "manager@gympro.com": "manager",
-                "trainer@gympro.com": "trainer",
-                "desk@gympro.com": "frontdesk",
-            }
-            lid = mapping.get(email, email.split('@')[0])
-            await db.users.update_one({"id": u['id']}, {"$set": {"login_id": lid}})
+            if not u.get('login_id') and email:
+                mapping = {
+                    "owner@gympro.com": "owner",
+                    "manager@gympro.com": "manager",
+                    "trainer@gympro.com": "trainer",
+                    "desk@gympro.com": "frontdesk",
+                }
+                updates["login_id"] = mapping.get(email, email.split('@')[0])
+            if not u.get('status'):
+                updates["status"] = "Active"
+            if not u.get('permissions'):
+                updates["permissions"] = default_permissions_for(u.get('role', 'front_desk'))
+            if updates:
+                await db.users.update_one({"id": u['id']}, {"$set": updates})
     except Exception as e:
-        logger.warning(f"Login ID backfill skipped: {e}")
+        logger.warning(f"User backfill skipped: {e}")
+
+# ──────────────────────────────────────────
+# USER MANAGEMENT (Phase 4) — Owner only
+# ──────────────────────────────────────────
+
+@app.on_event("startup")
+async def _backfill_users():
+    """Ensure existing seeded users have login_id, status, and permissions (idempotent)."""
+    try:
+        cursor = db.users.find({}, {"_id": 0, "id": 1, "email": 1, "login_id": 1, "role": 1, "status": 1, "permissions": 1})
+        async for u in cursor:
+            updates = {}
+            email = (u.get('email') or '').lower()
+            if not u.get('login_id') and email:
+                mapping = {
+                    "owner@gympro.com": "owner",
+                    "manager@gympro.com": "manager",
+                    "trainer@gympro.com": "trainer",
+                    "desk@gympro.com": "frontdesk",
+                }
+                updates["login_id"] = mapping.get(email, email.split('@')[0])
+            if not u.get('status'):
+                updates["status"] = "Active"
+            if not u.get('permissions'):
+                updates["permissions"] = default_permissions_for(u.get('role', 'front_desk'))
+            if updates:
+                await db.users.update_one({"id": u['id']}, {"$set": updates})
+    except Exception as e:
+        logger.warning(f"User backfill skipped: {e}")
+
+@api.get("/users/permissions")
+async def list_permissions(current_user: dict = Depends(require_owner)):
+    return {"permissions": PERMISSIONS, "role_defaults": ROLE_DEFAULT_PERMISSIONS}
+
+@api.get("/users")
+async def list_users(
+    q: Optional[str] = None,
+    role: Optional[str] = None,
+    status: Optional[str] = None,
+    current_user: dict = Depends(require_owner)
+):
+    query: Dict[str, Any] = {}
+    if role:
+        query["role"] = role
+    if status:
+        query["status"] = status
+    if q:
+        rx = {"$regex": q, "$options": "i"}
+        query["$or"] = [{"full_name": rx}, {"login_id": rx}, {"email": rx}, {"mobile": rx}]
+    users = await db.users.find(query, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(500)
+    # Ensure permissions are populated in the response
+    for u in users:
+        if not u.get('permissions'):
+            u['permissions'] = default_permissions_for(u.get('role', 'front_desk'))
+        u.setdefault('status', 'Active')
+    return users
+
+@api.post("/users")
+async def create_user(req: UserManageCreate, current_user: dict = Depends(require_owner)):
+    if req.role not in ROLE_DEFAULT_PERMISSIONS:
+        raise HTTPException(status_code=400, detail="Invalid role")
+    login_id = req.login_id.strip().lower()
+    if not login_id:
+        raise HTTPException(status_code=400, detail="login_id required")
+    if await db.users.find_one({"login_id": login_id}):
+        raise HTTPException(status_code=400, detail="Login ID already taken")
+    if req.email and await db.users.find_one({"email": req.email.lower()}):
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    plain_password = req.password
+    if req.generate_password or not plain_password:
+        plain_password = _gen_password(req.role.capitalize() or req.full_name)
+
+    perms = req.permissions if req.permissions is not None else default_permissions_for(req.role)
+    # Validate provided permission keys
+    invalid = [p for p in perms if p not in ALL_PERMISSION_KEYS]
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"Unknown permissions: {invalid}")
+
+    user = {
+        "id": gen_id(),
+        "full_name": req.full_name,
+        "mobile": req.mobile or "",
+        "email": (req.email or "").lower(),
+        "login_id": login_id,
+        "password_hash": hash_password(plain_password),
+        "role": req.role,
+        "permissions": perms,
+        "status": req.status if req.status in ("Active", "Inactive") else "Active",
+        "gym_id": "default",
+        "created_by": current_user.get('user_id'),
+        "created_at": now_iso(),
+        "last_login": None,
+    }
+    await db.users.insert_one(user)
+    user.pop('_id', None)
+    user.pop('password_hash', None)
+    # Return plaintext password ONCE so owner can copy/share
+    return {"user": user, "generated_password": plain_password}
+
+@api.put("/users/{user_id}")
+async def update_user(user_id: str, req: UserManageUpdate, current_user: dict = Depends(require_owner)):
+    existing = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="User not found")
+    update: Dict[str, Any] = {}
+    if req.full_name is not None: update["full_name"] = req.full_name
+    if req.mobile is not None: update["mobile"] = req.mobile
+    if req.email is not None: update["email"] = req.email.lower()
+    if req.role is not None:
+        if req.role not in ROLE_DEFAULT_PERMISSIONS:
+            raise HTTPException(status_code=400, detail="Invalid role")
+        update["role"] = req.role
+    if req.permissions is not None:
+        invalid = [p for p in req.permissions if p not in ALL_PERMISSION_KEYS]
+        if invalid:
+            raise HTTPException(status_code=400, detail=f"Unknown permissions: {invalid}")
+        update["permissions"] = req.permissions
+    if req.status is not None:
+        if req.status not in ("Active", "Inactive"):
+            raise HTTPException(status_code=400, detail="Status must be Active or Inactive")
+        update["status"] = req.status
+
+    if not update:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    # Don't allow an owner to lock themselves out
+    if user_id == current_user.get('user_id') and update.get('status') == 'Inactive':
+        raise HTTPException(status_code=400, detail="Cannot deactivate your own owner account")
+
+    await db.users.update_one({"id": user_id}, {"$set": update})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+    return user
+
+@api.patch("/users/{user_id}/status")
+async def toggle_user_status(user_id: str, req: UserStatusUpdate, current_user: dict = Depends(require_owner)):
+    if req.status not in ("Active", "Inactive"):
+        raise HTTPException(status_code=400, detail="Status must be Active or Inactive")
+    if user_id == current_user.get('user_id') and req.status == 'Inactive':
+        raise HTTPException(status_code=400, detail="Cannot deactivate your own owner account")
+    result = await db.users.update_one({"id": user_id}, {"$set": {"status": req.status}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+    return user
+
+@api.post("/users/{user_id}/reset-password")
+async def reset_user_password(user_id: str, req: UserPasswordReset, current_user: dict = Depends(require_owner)):
+    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    new_pwd = req.new_password
+    if req.generate or not new_pwd:
+        new_pwd = _gen_password((user.get('full_name') or user.get('role') or 'GYM'))
+    if len(new_pwd) < 6:
+        raise HTTPException(status_code=400, detail="Password too short (min 6)")
+    await db.users.update_one({"id": user_id}, {"$set": {"password_hash": hash_password(new_pwd), "password_reset_at": now_iso()}})
+    return {"message": "Password reset", "new_password": new_pwd, "login_id": user.get('login_id')}
+
+@api.delete("/users/{user_id}")
+async def delete_user(user_id: str, current_user: dict = Depends(require_owner)):
+    if user_id == current_user.get('user_id'):
+        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    # Refuse to delete last remaining owner
+    if user.get('role') == 'owner':
+        owner_count = await db.users.count_documents({"role": "owner"})
+        if owner_count <= 1:
+            raise HTTPException(status_code=400, detail="Cannot delete the last owner")
+    await db.users.delete_one({"id": user_id})
+    return {"message": "User deleted"}
+
+@api.get("/users/login-logs")
+async def list_login_logs(
+    user_id: Optional[str] = None,
+    success: Optional[bool] = None,
+    limit: int = 100,
+    current_user: dict = Depends(require_owner)
+):
+    query: Dict[str, Any] = {}
+    if user_id:
+        query["user_id"] = user_id
+    if success is not None:
+        query["success"] = success
+    logs = await db.login_logs.find(query, {"_id": 0}).sort("at", -1).limit(min(limit, 500)).to_list(min(limit, 500))
+    return logs
+
+@api.post("/users/generate-password")
+async def generate_password_preview(current_user: dict = Depends(require_owner), hint: Optional[str] = Query(None)):
+    return {"password": _gen_password(hint)}
+
 
 app.include_router(api)
 app.mount("/api/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")

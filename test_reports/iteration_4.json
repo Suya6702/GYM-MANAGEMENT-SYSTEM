@@ -1,0 +1,39 @@
+{
+  "summary": "Phase 4 User Management + Permission-RBAC tested end-to-end. Backend: 32/32 pytest passed (auth permissions, /users CRUD, generate-password, reset, status toggle, login-logs, inactive blocking, logout logging, regression on /dashboard, /members, /expenses, /cash-flow, /staff, /payments, /notifications, /settings). Frontend: Owner sees all 12 modules + 5 Settings tabs including User Management; UM panel renders 4 seeded users, search filter works, add-user dialog opens with 22 permission checkboxes in permissions-grid, generate-password-btn present, login-logs sub-tab populated with When/Login ID/Status/Reason/IP/Device columns and refresh-logs-btn. Trainer & FrontDesk login restricts sidebar & hides tab-users. One minor sidebar-mapping issue: trainer sidebar shows 6 items (includes Referrals) instead of the spec-defined 5; root cause is PATH_PERMISSIONS['/referrals'] = 'members.view' (App.js line 45), which trainer holds.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "Dynamic sidebar (Trainer)",
+        "issue": "Trainer sidebar shows 6 items (incl. Referrals) but spec expects exactly 5 (dashboard, members, check-in, body-progress, notifications). Cause: PATH_PERMISSIONS['/referrals'] = 'members.view' in /app/frontend/src/App.js which trainer holds. Suggested fix: map '/referrals' to 'members.add' (or a new dedicated key) so trainer is excluded. FrontDesk (6 items) and Owner (12 items) both match spec.",
+        "affected_selectors": ["aside a"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_phase4.py",
+    "/app/test_reports/pytest/phase4_results.xml"
+  ],
+  "action_items": [
+    "Re-map PATH_PERMISSIONS['/referrals'] from 'members.view' to 'members.add' (or 'referrals.view' with a new permission key) so the Trainer sidebar drops to the 5 items required by spec. FrontDesk owner & manager still keep referrals because they have members.add."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 2443 lines — split into routers/modules (auth.py exists; consider users.py, settings.py, members.py).",
+    "auth/login does a wide $or query including {email: identifier.lower()} AND {email: identifier} — second clause is redundant since identifier is already passed through; minor.",
+    "_gen_password uses base.split()[0][:8].capitalize(); if hint is empty string '' it falls back to 'GYM' via the `or` guard — works but the truthiness fallback is hidden; consider explicit check.",
+    "/api/users/login-logs path-order is fine because /users/{user_id} is never defined for GET, but if a GET on /users/{id} is added later the static route MUST be declared first to avoid greedy match.",
+    "Frontend Trainer 'Referrals' visibility issue stems from over-permissive PATH_PERMISSIONS mapping (see integration_issues)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_phase4.py (new)"
+  ],
+  "success_rate": { "backend": "100% (32/32)", "frontend": "~95% (1 minor sidebar mapping)" },
+  "test_credentials": "owner/admin123, manager/admin123, trainer/admin123, frontdesk/admin123 (from /app/memory/test_credentials.md). Tests also create TEST_* users which are cleaned up.",
+  "seed_data_creation": "POST /api/seed is idempotent — invoked once in module fixture.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All Phase 4 backend endpoints functional (login_logs populated for success/fail/inactive/logout; generate-password matches regex ^[A-Z][a-zA-Z0-9]{0,7}[@#$]\\d{4}$; inactive 403 exact text 'Your account is inactive. Contact gym owner.'). UI flow: /settings -> User Management tab works fully (list, search, add dialog with 22 perm checkboxes, logs sub-tab). Only outstanding item is the Trainer sidebar Referrals visibility — single-line fix in App.js PATH_PERMISSIONS.",
+  "rca of the issue": "Trainer sidebar 6 vs expected 5: /referrals path is gated by 'members.view' permission, which is included in trainer role defaults. Repro: login as trainer -> sidebar lists Referrals. Mitigation: change PATH_PERMISSIONS['/referrals'] to a permission trainer doesn't have (e.g. 'members.add')."
+}

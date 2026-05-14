@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '@/lib/api';
+import { useAuth } from '@/App';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,9 +9,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import {
   Building2, Palette, MessageSquare, CreditCard, Save, AlertTriangle,
-  Image as ImageIcon, Upload, Sparkles, RotateCcw, Eye,
+  Image as ImageIcon, Upload, Sparkles, RotateCcw, Eye, Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import UserManagementPanel from '@/pages/UserManagementPanel';
 
 const DEFAULT_THEME = {
   primary_color: '#F97316',
@@ -30,6 +32,8 @@ const DEFAULT_THEME = {
 const FONTS = ['Inter', 'Roboto', 'Poppins', 'Barlow', 'Barlow Condensed', 'Montserrat', 'Open Sans', 'Lato', 'Oswald'];
 
 export default function SettingsPage() {
+  const { user } = useAuth() || {};
+  const isOwner = user?.role === 'owner';
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -213,6 +217,7 @@ export default function SettingsPage() {
           <TabsTrigger value="appearance" data-testid="tab-appearance"><Palette className="w-3.5 h-3.5 mr-1.5" />Appearance</TabsTrigger>
           <TabsTrigger value="whatsapp" data-testid="tab-whatsapp"><MessageSquare className="w-3.5 h-3.5 mr-1.5" />WhatsApp</TabsTrigger>
           <TabsTrigger value="razorpay" data-testid="tab-razorpay"><CreditCard className="w-3.5 h-3.5 mr-1.5" />Razorpay</TabsTrigger>
+          {isOwner && <TabsTrigger value="users" data-testid="tab-users"><Users className="w-3.5 h-3.5 mr-1.5" />User Management</TabsTrigger>}
         </TabsList>
 
         {/* Profile Tab */}
@@ -499,6 +504,13 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* Users Tab — Owner only */}
+        {isOwner && (
+          <TabsContent value="users">
+            <UserManagementPanel />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

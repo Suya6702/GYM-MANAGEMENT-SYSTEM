@@ -23,7 +23,31 @@ import { Toaster } from '@/components/ui/sonner';
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
-// Role-permissions matrix — which routes each role can access
+// Phase 4: Permission helpers
+export function hasPermission(user, perm) {
+  if (!user) return false;
+  if (user.role === 'owner') return true;
+  const perms = user.permissions || [];
+  return perms.includes(perm);
+}
+
+// Map sidebar paths to required permission (used for route guards + nav filtering)
+export const PATH_PERMISSIONS = {
+  '/dashboard': 'dashboard.view',
+  '/members': 'members.view',
+  '/check-in': 'attendance.mark',
+  '/expenses': 'expenses.view',
+  '/cash-flow': 'reports.view',
+  '/staff': 'staff.view',
+  '/body-progress': 'progress.view',
+  '/payments': 'payments.view',
+  '/ad-campaigns': 'reports.view',
+  '/referrals': 'members.view',
+  '/notifications': 'members.view',
+  '/settings': 'settings.theme',
+};
+
+// Role-permissions matrix — which routes each role can access (legacy fallback)
 export const ROLE_ROUTES = {
   owner: ['*'],
   manager: ['/dashboard', '/members', '/members/:id', '/expenses', '/cash-flow', '/staff', '/staff/:id', '/body-progress', '/payments', '/check-in', '/ad-campaigns', '/referrals', '/notifications', '/settings'],
@@ -31,13 +55,23 @@ export const ROLE_ROUTES = {
   front_desk: ['/dashboard', '/members', '/members/:id', '/payments', '/check-in', '/notifications', '/referrals'],
 };
 
-function canAccess(role, path) {
-  if (!role) return false;
-  const allowed = ROLE_ROUTES[role] || [];
-  if (allowed.includes('*')) return true;
-  // Strip trailing dynamic part: /members/abc -> /members/:id
-  const normalized = path.replace(/\/[^/]+$/, (m) => (/^\/(login|dashboard|members|expenses|cash-flow|staff|body-progress|payments|notifications|check-in|ad-campaigns|referrals|settings)$/.test(m) ? m : '/:id'));
-  return allowed.some((p) => p === path || p === normalized || path.startsWith(p + '/'));
+function canAccess(user, path) {
+  if (!user) return false;
+  if (user.role === 'owner') return true;
+  // Phase 4 — permission-based first
+  const required = PATH_PERMISSIONS[path];
+  if (required && (user.permissions || []).includes(required)) return true;
+  // Legacy role-based fallback (only if user has no permissions array set)
+  if (!user.permissions || user.permissions.length === 0) {
+    const allowed = ROLE_ROUTES[user.role] || [];
+    if (allowed.includes('*')) return true;
+    return allowed.some((p) => p === path || path.startsWith(p + '/'));
+  }
+  // Dynamic detail routes — check the base path's permission
+  const base = path.split('/').slice(0, 2).join('/');
+  const baseReq = PATH_PERMISSIONS[base];
+  if (baseReq && (user.permissions || []).includes(baseReq)) return true;
+  return false;
 }
 
 // Hex to HSL converter for dynamic theme
@@ -91,7 +125,7 @@ function applyDynamicTheme(theme) {
 
 function ProtectedRoute({ children, user, path }) {
   if (!user) return <Navigate to="/login" replace />;
-  if (path && !canAccess(user.role, path)) return <Navigate to="/dashboard" replace />;
+  if (path && !canAccess(user, path)) return <Navigate to="/dashboard" replace />;
   return children;
 }
 
@@ -114,6 +148,11 @@ function App() {
     if (token && stored) {
       try {
         setUser(JSON.parse(stored));
+        // Refresh user (incl. permissions) from server
+        api.get('/auth/me').then((res) => {
+          setUser(res.data);
+          localStorage.setItem('gympro_user', JSON.stringify(res.data));
+        }).catch(() => {});
       } catch (err) {
         console.error('Failed to parse stored user:', err);
         localStorage.removeItem('gympro_token');
@@ -135,7 +174,8 @@ function App() {
     setUser(userData);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await api.post('/auth/logout'); } catch {}
     localStorage.removeItem('gympro_token');
     localStorage.removeItem('gympro_user');
     setUser(null);
