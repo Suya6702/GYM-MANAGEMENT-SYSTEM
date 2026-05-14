@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timedelta
 
 class GymProAPITester:
-    def __init__(self, base_url="https://fitflow-manager.preview.emergentagent.com/api"):
+    def __init__(self, base_url="https://gymdeploy-access.preview.emergentagent.com/api"):
         self.base_url = base_url
         self.token = None
         self.headers = {'Content-Type': 'application/json'}
