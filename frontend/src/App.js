@@ -1,7 +1,8 @@
 import React, { useState, useEffect, createContext, useContext } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import '@/App.css';
-import api from '@/lib/api';
+import api, { isDemoMode } from '@/lib/api';
+import { DEMO_USER } from '@/lib/demoApi';
 import Layout from '@/components/Layout';
 import LoginPage from '@/pages/LoginPage';
 import DashboardPage from '@/pages/DashboardPage';
@@ -86,6 +87,10 @@ function App() {
         localStorage.removeItem('gympro_token');
         localStorage.removeItem('gympro_user');
       }
+    } else if (isDemoMode) {
+      localStorage.setItem('gympro_token', 'demo-token');
+      localStorage.setItem('gympro_user', JSON.stringify(DEMO_USER));
+      setUser(DEMO_USER);
     }
     loadPublicSettings();
     setLoading(false);

@@ -7,6 +7,7 @@ import {
   Settings, Megaphone, Gift, LogIn
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { isDemoMode } from '@/lib/api';
 import '@/App.css';
 
 const navItems = [
@@ -161,6 +162,11 @@ export default function Layout({ children, user, onLogout, gymSettings }) {
             </h2>
           </div>
           <div className="flex items-center gap-3">
+            {isDemoMode && (
+              <span className="text-xs px-2.5 py-1 rounded-full bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 font-medium tracking-wide uppercase">
+                Demo Mode
+              </span>
+            )}
             <span className="text-xs px-2.5 py-1 rounded-full bg-primary/10 text-primary font-medium tracking-wide uppercase">
               {roleLabel[user?.role] || 'User'}
             </span>
